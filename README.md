@@ -228,7 +228,3 @@ ysbills ocr-save     # 解析并直接入账
 - 汇率：Frankfurter（ECB）等公开接口
 
 ---
-
-## License
-
-按个人使用需要自行约束。若公开分发，请自行补充许可证声明。
