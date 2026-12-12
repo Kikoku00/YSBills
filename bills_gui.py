@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-简易个人收支记账系统 - a-Shell 图形界面版
-参考 BariStore：本地 HTTP 服务 + internalbrowser
+YSBills — a-Shell 个人收支记账
+本地 HTTP 服务 + internalbrowser 图形界面（架构参考 BariStore）
 
 使用方法（在 a-Shell 中）：
-  python bills_gui.py          # 图形界面
-  python bills_gui.py help     # 命令行帮助
-  sh bills --install           # 安装为 bills 命令
+  python bills_gui.py            # 图形界面
+  python bills_gui.py help       # 命令行帮助
+  sh bills --install             # 安装为 ysbills 命令
 
 数据与原版 bills.py 共用同一个 account.db
 设置保存在 settings.json
@@ -116,7 +116,7 @@ def init_db():
 
 def _http_json(url, timeout=8):
     import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "BillsGUI/1.5"})
+    req = urllib.request.Request(url, headers={"User-Agent": "YSBills/1.6"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
@@ -610,7 +610,7 @@ PAGE_HTML = r'''<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<title>记账</title>
+<title>YSBills</title>
 <style>
 :root {
   --bg: #f2f2f7; --card: #ffffff; --label: #000000;
@@ -1287,10 +1287,10 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
 <header class="nav" id="nav">
   <div class="nav-bar">
     <button class="nav-btn" onclick="openOcr()">识图</button>
-    <div class="nav-title" id="nav-title">记账</div>
+    <div class="nav-title" id="nav-title">YSBills</div>
     <button class="nav-btn bold" onclick="openAdd()">记一笔</button>
   </div>
-  <div class="large-title"><h1>记账</h1></div>
+  <div class="large-title"><h1>YSBills</h1></div>
 </header>
 <div class="scroll" id="scroll">
   <div class="hero" id="hero">
@@ -1528,7 +1528,7 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
     <div class="set-group">
       <div class="set-row" onclick="toggleGuide('g-install')">
         <div class="set-icon blue">1</div>
-        <div class="set-body"><div class="set-title">安装为 a-Shell 命令</div><div class="set-sub">输入 bills 即可启动</div></div>
+        <div class="set-body"><div class="set-title">安装为 a-Shell 命令</div><div class="set-sub">输入 ysbills 即可启动</div></div>
         <span class="set-chevron" id="chev-g-install">›</span>
       </div>
       <div class="guide-panel" id="g-install">
@@ -1539,8 +1539,8 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
 sh bills --install
 export PATH="$HOME/Documents/bin:$PATH"</pre>
           <p>3. 之后可直接输入：</p>
-          <pre>bills          # 打开图形界面
-bills help     # 查看命令帮助</pre>
+          <pre>ysbills          # 打开图形界面
+ysbills help     # 查看命令帮助</pre>
           <p>若重启后找不到命令，把上面的 <code>export PATH=...</code> 再执行一次，或写入 a-Shell 启动配置。</p>
         </div>
       </div>
@@ -1592,8 +1592,8 @@ bills help     # 查看命令帮助</pre>
           <p>5. 点「读取收件箱」→ 检查解析结果 → 确认记账</p>
           <p>也可把提取文字拷到剪贴板，在识图页长按粘贴。</p>
           <p>命令行等价：</p>
-          <pre>bills ocr          # 只预览
-bills ocr-save     # 解析并入账</pre>
+          <pre>ysbills ocr          # 只预览
+ysbills ocr-save     # 解析并入账</pre>
         </div>
       </div>
 
@@ -1604,14 +1604,14 @@ bills ocr-save     # 解析并入账</pre>
       </div>
       <div class="guide-panel" id="g-cli">
         <div class="guide-body">
-          <pre>bills
-bills add 28.5 -c 餐饮 -n 美团
-bills add 12 -u USD -c 购物
-bills list 20
-bills stats
-bills export
-bills rates
-bills help</pre>
+          <pre>ysbills
+ysbills add 28.5 -c 餐饮 -n 美团
+ysbills add 12 -u USD -c 购物
+ysbills list 20
+ysbills stats
+ysbills export
+ysbills rates
+ysbills help</pre>
           <p><code>-t 收入|支出</code>　<code>-c 分类</code>　<code>-n 备注</code>　<code>-u 币种</code></p>
         </div>
       </div>
@@ -1648,7 +1648,7 @@ bills help</pre>
         <div class="set-value" id="set-env">a-Shell</div>
       </div>
     </div>
-    <div class="set-footer">简易个人收支记账 · 数据保存在本地 account.db<br>设置保存在 settings.json · 在 a-Shell 中运行</div>
+    <div class="set-footer">YSBills · 数据保存在本地 account.db<br>设置保存在 settings.json · 在 a-Shell 中运行</div>
   </div>
 </div>
 </div>
@@ -2888,19 +2888,19 @@ def open_browser(url):
 
 
 def cmd_help():
-    print("""bills — 个人记账（a-Shell）
+    print("""YSBills — a-Shell 个人记账
 
 用法:
-  bills                 打开图形界面
-  bills gui             同上
-  bills add <金额> [选项]  命令行快速记账
-  bills list [n]        最近 n 条（默认 10）
-  bills stats           汇总统计
-  bills ocr [文件]      解析 OCR 文本并预览（默认 ocr_inbox.txt）
-  bills ocr-save [文件] 解析并直接入账
-  bills export          导出 CSV
-  bills rates           刷新并显示汇率
-  bills help            帮助
+  ysbills                 打开图形界面
+  ysbills gui             同上
+  ysbills add <金额> [选项]  命令行快速记账
+  ysbills list [n]        最近 n 条（默认 10）
+  ysbills stats           汇总统计
+  ysbills ocr [文件]      解析 OCR 文本并预览（默认 ocr_inbox.txt）
+  ysbills ocr-save [文件] 解析并直接入账
+  ysbills export          导出 CSV
+  ysbills rates           刷新并显示汇率
+  ysbills help            帮助
 
 add 选项:
   -t 支出|收入     类型（默认支出）
@@ -2909,16 +2909,18 @@ add 选项:
   -u CNY|USD|…   币种（默认本位币）
 
 示例:
-  bills add 28.5 -c 餐饮 -n 美团
-  bills add 12 -u USD -c 购物
-  bills list 20
-  bills ocr-save
+  ysbills add 28.5 -c 餐饮 -n 美团
+  ysbills add 12 -u USD -c 购物
+  ysbills list 20
+  ysbills ocr-save
+
+（未安装命令时可用: python bills_gui.py <子命令>）
 """)
 
 
 def cmd_add(argv):
     import argparse
-    p = argparse.ArgumentParser(prog="bills add", add_help=False)
+    p = argparse.ArgumentParser(prog="ysbills add", add_help=False)
     p.add_argument("amount", type=float)
     p.add_argument("-t", "--type", default="支出", choices=["支出", "收入"])
     p.add_argument("-c", "--category", default="其他")
