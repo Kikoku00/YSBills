@@ -36,6 +36,7 @@ APP_VERSION = "1.6.0"
 
 DEFAULT_SETTINGS = {
     "theme": "system",          # system | light | dark
+    "accent": "blue",           # 强调色
     "currency": "¥",            # 显示符号
     "base_currency": "CNY",     # 本位币 ISO
     "default_tx_currency": "",  # 空=跟随本位币
@@ -45,6 +46,21 @@ DEFAULT_SETTINGS = {
     "confirm_delete": True,
     "sort_by": "time_desc",
     "month_budget": 0,
+}
+
+
+# 可切换强调色（近似 iOS 系统色）
+ACCENT_PALETTE = {
+    "blue":    {"label": "蓝色", "main": "#007aff", "light": "#64d2ff", "dark": "#0a84ff", "mid": "#0a84ff"},
+    "purple":  {"label": "紫色", "main": "#af52de", "light": "#d4a0ff", "dark": "#bf5af2", "mid": "#bf5af2"},
+    "pink":    {"label": "粉色", "main": "#ff2d55", "light": "#ff6b8a", "dark": "#ff375f", "mid": "#ff375f"},
+    "red":     {"label": "红色", "main": "#ff3b30", "light": "#ff6961", "dark": "#ff453a", "mid": "#ff453a"},
+    "orange":  {"label": "橙色", "main": "#ff9500", "light": "#ffb340", "dark": "#ff9f0a", "mid": "#ff9f0a"},
+    "yellow":  {"label": "黄色", "main": "#ffcc00", "light": "#ffd60a", "dark": "#ffd60a", "mid": "#ffd60a"},
+    "green":   {"label": "绿色", "main": "#34c759", "light": "#30d158", "dark": "#30d158", "mid": "#30d158"},
+    "mint":    {"label": "薄荷", "main": "#00c7be", "light": "#63e6e2", "dark": "#63e6e2", "mid": "#00c7be"},
+    "teal":    {"label": "青色", "main": "#30b0c7", "light": "#40c8e0", "dark": "#40c8e0", "mid": "#40c8e0"},
+    "indigo":  {"label": "靛蓝", "main": "#5856d6", "light": "#7d7aff", "dark": "#5e5ce6", "mid": "#5e5ce6"},
 }
 
 # 常用币种：ISO -> 符号 / 名称
@@ -66,27 +82,44 @@ RATES_CACHE_FILE = os.path.join(BASE_DIR, "rates_cache.json")
 
 
 
+_settings_cache = None
+_settings_mtime = None
+
+
 def load_settings():
+    """带 mtime 缓存，避免每次请求都读盘。"""
+    global _settings_cache, _settings_mtime
     try:
+        mtime = os.path.getmtime(SETTINGS_FILE)
+        if _settings_cache is not None and _settings_mtime == mtime:
+            return dict(_settings_cache)
         with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
         merged = dict(DEFAULT_SETTINGS)
         merged.update({k: v for k, v in data.items() if k in DEFAULT_SETTINGS})
-        return merged
+        _settings_cache = merged
+        _settings_mtime = mtime
+        return dict(merged)
     except Exception:
         return dict(DEFAULT_SETTINGS)
 
 
 def save_settings(data):
+    global _settings_cache, _settings_mtime
     merged = dict(DEFAULT_SETTINGS)
     merged.update({k: v for k, v in data.items() if k in DEFAULT_SETTINGS})
     with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
         json.dump(merged, f, ensure_ascii=False, indent=2)
+    try:
+        _settings_mtime = os.path.getmtime(SETTINGS_FILE)
+    except Exception:
+        _settings_mtime = None
+    _settings_cache = merged
     return merged
 
 
 def init_db():
-    conn = sqlite3.connect(DB_FILE)
+    conn = get_db()
     c = conn.cursor()
     c.execute('''
         CREATE TABLE IF NOT EXISTS bills (
@@ -168,21 +201,40 @@ def save_rates_cache(payload):
         pass
 
 
-def get_rates(force=False):
-    """带缓存的汇率。rates[code] = 1 base 可兑换多少 code。"""
+def get_rates(force=False, allow_network=True):
+    """带缓存的汇率。rates[code] = 1 base 可兑换多少 code。
+    allow_network=False 时只读本地缓存，不阻塞启动/首屏。
+    """
     settings = load_settings()
     base = (settings.get("base_currency") or "CNY").upper()
     cache = load_rates_cache()
     now_ts = datetime.now().timestamp()
-    if (
-        not force
-        and cache.get("base") == base
+    cache_ok = (
+        cache.get("base") == base
         and cache.get("rates")
-        and now_ts - float(cache.get("ts") or 0) < 3600
-    ):
+        and (force or now_ts - float(cache.get("ts") or 0) < 3600)
+    )
+    if not force and cache.get("base") == base and cache.get("rates"):
+        # 有缓存：未过期直接返回；过期但禁止联网时也先返回旧缓存
+        if now_ts - float(cache.get("ts") or 0) < 3600:
+            return cache
+        if not allow_network:
+            cache = dict(cache)
+            cache["source"] = (cache.get("source") or "cache") + "+stale"
+            return cache
+    elif not allow_network:
+        # 无可用缓存且禁止联网
+        return {
+            "base": base,
+            "rates": {base: 1.0},
+            "date": "",
+            "source": "pending",
+            "ts": 0,
+            "updated_at": "",
+        }
+    if not force and cache_ok:
         return cache
     rates, date_str, source = fetch_rates(base)
-    # 合并缓存里旧数据，避免某 API 缺币种
     if cache.get("base") == base and cache.get("rates"):
         merged = dict(cache["rates"])
         merged.update(rates)
@@ -198,6 +250,7 @@ def get_rates(force=False):
     if source != "offline" or not cache.get("rates"):
         save_rates_cache(payload)
     elif cache.get("rates"):
+        cache = dict(cache)
         cache["source"] = cache.get("source") or "cache"
         return cache
     return payload
@@ -226,17 +279,32 @@ def base_amount(amount, rate):
 
 
 
-def get_all_bills():
+def get_db():
+    """统一连接：WAL + 适度同步，减少磁盘抖动。"""
+    conn = sqlite3.connect(DB_FILE, timeout=5.0)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA temp_store=MEMORY")
+    except Exception:
+        pass
+    return conn
+
+
+def get_all_bills(conn=None):
     settings = load_settings()
     base = (settings.get("base_currency") or "CNY").upper()
-    conn = sqlite3.connect(DB_FILE)
+    own = conn is None
+    if own:
+        conn = get_db()
     c = conn.cursor()
     c.execute(
         "SELECT id, type, category, amount, note, created_at, "
         "COALESCE(currency, ''), COALESCE(rate, 1.0) FROM bills ORDER BY id DESC"
     )
     rows = c.fetchall()
-    conn.close()
+    if own:
+        conn.close()
     out = []
     for r in rows:
         cur = (r[6] or base).upper()
@@ -251,42 +319,54 @@ def get_all_bills():
     return out
 
 
-def get_stats():
-    # 所有汇总按本位币：amount * rate
+def get_stats(conn=None):
+    """一次扫描完成大部分汇总，减少往返。"""
     expr = "amount * COALESCE(NULLIF(rate, 0), 1)"
-    conn = sqlite3.connect(DB_FILE)
+    own = conn is None
+    if own:
+        conn = get_db()
     c = conn.cursor()
-    c.execute(f"SELECT SUM({expr}) FROM bills WHERE type='收入'")
-    income = c.fetchone()[0] or 0
-    c.execute(f"SELECT SUM({expr}) FROM bills WHERE type='支出'")
-    expend = c.fetchone()[0] or 0
-    month_prefix = datetime.now().strftime("%Y-%m")
-    c.execute(f"SELECT SUM({expr}) FROM bills WHERE type='收入' AND created_at LIKE ?", (month_prefix + "%",))
-    m_income = c.fetchone()[0] or 0
-    c.execute(f"SELECT SUM({expr}) FROM bills WHERE type='支出' AND created_at LIKE ?", (month_prefix + "%",))
-    m_expend = c.fetchone()[0] or 0
-    c.execute("SELECT COUNT(*) FROM bills")
-    count = c.fetchone()[0] or 0
-    today = datetime.now().date()
+    now = datetime.now()
+    month_prefix = now.strftime("%Y-%m")
+    today_str = now.strftime("%Y-%m-%d")
+    today = now.date()
     week_start = today.fromordinal(today.toordinal() - today.weekday())
     week_prefix = week_start.strftime("%Y-%m-%d")
-    c.execute(f"SELECT SUM({expr}) FROM bills WHERE type='支出' AND created_at >= ?", (week_prefix,))
-    w_expend = c.fetchone()[0] or 0
-    c.execute(f"SELECT SUM({expr}) FROM bills WHERE type='收入' AND created_at >= ?", (week_prefix,))
-    w_income = c.fetchone()[0] or 0
+    # 条件聚合：一条 SQL 拿到主指标
+    c.execute(
+        f"""
+        SELECT
+          COALESCE(SUM(CASE WHEN type='收入' THEN {expr} END), 0),
+          COALESCE(SUM(CASE WHEN type='支出' THEN {expr} END), 0),
+          COALESCE(SUM(CASE WHEN type='收入' AND created_at LIKE ? THEN {expr} END), 0),
+          COALESCE(SUM(CASE WHEN type='支出' AND created_at LIKE ? THEN {expr} END), 0),
+          COALESCE(SUM(CASE WHEN type='收入' AND created_at >= ? THEN {expr} END), 0),
+          COALESCE(SUM(CASE WHEN type='支出' AND created_at >= ? THEN {expr} END), 0),
+          COALESCE(SUM(CASE WHEN type='支出' AND created_at LIKE ? THEN {expr} END), 0),
+          COUNT(*),
+          COALESCE(SUM(CASE WHEN created_at LIKE ? THEN 1 ELSE 0 END), 0)
+        FROM bills
+        """,
+        (
+            month_prefix + "%",
+            month_prefix + "%",
+            week_prefix,
+            week_prefix,
+            today_str + "%",
+            today_str + "%",
+        ),
+    )
+    row = c.fetchone()
+    income, expend, m_income, m_expend, w_income, w_expend, today_expend, count, today_count = row
     c.execute(
         f"SELECT category, SUM({expr}) as s FROM bills WHERE type='支出' "
         "GROUP BY category ORDER BY s DESC LIMIT 8"
     )
     top_cats = [{"category": r[0], "amount": round(r[1], 2)} for r in c.fetchall()]
-    day_of_month = max(1, datetime.now().day)
+    if own:
+        conn.close()
+    day_of_month = max(1, now.day)
     daily_avg = round(m_expend / day_of_month, 2) if m_expend else 0
-    today_str = datetime.now().strftime("%Y-%m-%d")
-    c.execute(f"SELECT SUM({expr}) FROM bills WHERE type='支出' AND created_at LIKE ?", (today_str + "%",))
-    today_expend = c.fetchone()[0] or 0
-    c.execute("SELECT COUNT(*) FROM bills WHERE created_at LIKE ?", (today_str + "%",))
-    today_count = c.fetchone()[0] or 0
-    conn.close()
     return {
         "income": round(income, 2),
         "expend": round(expend, 2),
@@ -298,18 +378,42 @@ def get_stats():
         "top_categories": top_cats,
         "daily_avg": daily_avg,
         "today_expend": round(today_expend, 2),
-        "today_count": today_count,
-        "count": count,
+        "today_count": int(today_count or 0),
+        "count": int(count or 0),
     }
 
 
-def get_categories():
-    conn = sqlite3.connect(DB_FILE)
+def get_categories(conn=None):
+    own = conn is None
+    if own:
+        conn = get_db()
     c = conn.cursor()
     c.execute("SELECT DISTINCT category FROM bills ORDER BY category")
     cats = [r[0] for r in c.fetchall()]
-    conn.close()
+    if own:
+        conn.close()
     return cats
+
+
+def build_app_state():
+    """单连接组装 /api/state，避免三次开关库。"""
+    conn = get_db()
+    try:
+        bills = get_all_bills(conn)
+        stats = get_stats(conn)
+        categories = get_categories(conn)
+    finally:
+        conn.close()
+    s = load_settings()
+    s["_version"] = APP_VERSION
+    return {
+        "bills": bills,
+        "stats": stats,
+        "categories": categories,
+        "settings": s,
+        "rates": get_rates(force=False, allow_network=False),
+        "currency_meta": CURRENCY_META,
+    }
 
 
 def add_bill(bill_type, category, amount, note="", currency="", rate=1.0):
@@ -617,17 +721,27 @@ PAGE_HTML = r'''<!DOCTYPE html>
   --label2: rgba(60,60,67,0.6); --label3: rgba(60,60,67,0.3);
   --sep: rgba(60,60,67,0.29); --fill: rgba(120,120,128,0.2);
   --blue: #007aff; --green: #34c759; --red: #ff3b30; --orange: #ff9500;
+  --accent: #007aff; --accent-light: #64d2ff; --accent-dark: #0a84ff; --accent-mid: #0a84ff;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent) 42%, transparent);
   --gray: #8e8e93; --gray4: #d1d1d6; --gray5: #e5e5ea; --gray6: #f2f2f7;
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
   --tab-h: 49px;
   --spring: cubic-bezier(0.32, 0.72, 0, 1);
-  --spring-bounce: cubic-bezier(0.34, 1.4, 0.64, 1);
-  /* 统一圆角体系 */
-  --r-xs: 8px;
-  --r-sm: 12px;
-  --r-md: 16px;
-  --r-lg: 20px;
-  --r-xl: 24px;
+  --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --spring-elastic: cubic-bezier(0.28, 1.2, 0.32, 1);
+  --spring-dock: cubic-bezier(0.32, 0.72, 0, 1);
+  --dock-size: 60px;
+  --dock-item: 50px;
+  --dock-pad: 5px;
+  --fab-size: 60px;
+  /* iOS 26+ 大圆角体系 */
+  --r-xs: 12px;
+  --r-sm: 16px;
+  --r-md: 22px;
+  --r-lg: 28px;
+  --r-xl: 36px;
+  --r-2xl: 44px;
   --r-pill: 999px;
 }
 html.theme-dark, html.theme-dark:root {
@@ -659,57 +773,180 @@ html, body {
 @keyframes pageInLeft { from { opacity: 0; transform: translateX(-28px) scale(0.98); } to { opacity: 1; transform: translateX(0) scale(1); } }
 @keyframes pageOutLeft { from { opacity: 1; transform: translateX(0) scale(1); } to { opacity: 0; transform: translateX(-20px) scale(0.98); } }
 @keyframes pageOutRight { from { opacity: 1; transform: translateX(0) scale(1); } to { opacity: 0; transform: translateX(20px) scale(0.98); } }
-@keyframes dockPop { 0% { transform: scale(1); } 40% { transform: scale(1.14); } 100% { transform: scale(1); } }
+@keyframes dockPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.22); }
+  60% { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+@keyframes fabBounce {
+  0% { transform: scale(1) rotate(0deg); }
+  30% { transform: scale(0.82) rotate(8deg); }
+  55% { transform: scale(1.12) rotate(-4deg); }
+  75% { transform: scale(0.96) rotate(2deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+@keyframes fabIdle {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
+@keyframes dockIn {
+  0% { transform: translateY(24px) scale(0.9); opacity: 0; }
+  60% { transform: translateY(-4px) scale(1.03); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+@keyframes thumbSnap {
+  0% { transform: scale(0.85); }
+  50% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
 @keyframes sectionIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes switchOn { from { transform: scale(0.9); opacity: 0.6; } to { transform: scale(1); opacity: 1; } }
 @keyframes chipPop { 0% { transform: scale(0.85); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
 
 .nav {
   position: sticky; top: 0; z-index: 50;
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: saturate(200%) blur(28px) brightness(1.05);
-  -webkit-backdrop-filter: saturate(200%) blur(28px) brightness(1.05);
-  border-bottom: 0.5px solid color-mix(in srgb, var(--sep) 70%, transparent);
+  background: color-mix(in srgb, var(--bg) 68%, transparent);
+  backdrop-filter: saturate(220%) blur(32px) brightness(1.04);
+  -webkit-backdrop-filter: saturate(220%) blur(32px) brightness(1.04);
+  border-bottom: 0.5px solid transparent;
   padding-top: var(--safe-t);
+  transition: border-color 0.25s, background 0.25s;
 }
-.nav-bar { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
-.nav-title { font-size: 17px; font-weight: 600; letter-spacing: -0.41px; opacity: 0; transition: opacity 0.2s; }
-.nav-title.show { opacity: 1; }
+.nav.scrolled {
+  border-bottom-color: color-mix(in srgb, var(--sep) 80%, transparent);
+}
+.nav-bar {
+  height: 36px; display: flex; align-items: center; justify-content: center;
+  padding: 0 20px;
+}
+.nav-bar-plain { justify-content: center; }
+.nav-title {
+  font-size: 15px; font-weight: 600; letter-spacing: -0.2px;
+  opacity: 0; transform: translateY(4px);
+  transition: opacity 0.22s, transform 0.22s var(--spring);
+}
+.nav-title.show { opacity: 1; transform: translateY(0); }
 .nav-btn {
-  border: none; background: none; color: var(--blue); font-size: 17px; padding: 8px 0;
-  cursor: pointer; min-width: 44px; transition: opacity 0.15s, transform 0.15s;
+  border: none; background: transparent; color: var(--accent); font-size: 17px;
+  padding: 8px 12px; margin: 0; border-radius: 980px;
+  cursor: pointer; min-width: 64px; min-height: 36px;
+  font-weight: 400; letter-spacing: -0.2px;
+  transition: opacity 0.15s, transform 0.2s var(--spring), background 0.15s, box-shadow 0.15s;
+  -webkit-tap-highlight-color: transparent;
+  appearance: none; -webkit-appearance: none;
 }
-.nav-btn:active { opacity: 0.4; transform: scale(0.96); }
+.nav-btn:active { opacity: 0.55; transform: scale(0.94); }
 .nav-btn.bold { font-weight: 600; }
-.large-title { padding: 0 16px 8px; }
-.large-title h1 { font-size: 34px; font-weight: 700; letter-spacing: 0.37px; line-height: 41px; }
-.scroll { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 28px); }
+.nav-btn:disabled { opacity: 0.35; pointer-events: none; }
+/* Sheet 顶部：取消 / 完成 —— 明确双态 */
+.sheet-nav .nav-btn.cancel,
+.sheet-nav .nav-btn.done {
+  min-width: 72px !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 16px !important;
+  margin: 0 !important;
+  border-radius: 980px !important;
+  font-size: 16px !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+}
+.sheet-nav .nav-btn.cancel {
+  color: var(--label) !important;
+  background: rgba(120,120,128,0.16) !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+}
+.sheet-nav .nav-btn.cancel:active {
+  background: rgba(120,120,128,0.28) !important;
+  transform: scale(0.96);
+}
+.sheet-nav .nav-btn.done {
+  color: #ffffff !important;
+  background: var(--accent) !important;
+  font-weight: 600 !important;
+  box-shadow: 0 2px 10px var(--accent-glow) !important;
+}
+.sheet-nav .nav-btn.done:active {
+  opacity: 0.92 !important;
+  transform: scale(0.96);
+}
+.sheet-nav .nav-btn.done:disabled {
+  opacity: 0.5 !important;
+  background: var(--gray) !important;
+  box-shadow: none !important;
+}
+html.theme-dark .sheet-nav .nav-btn.cancel {
+  background: rgba(120,120,128,0.32) !important;
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-system .sheet-nav .nav-btn.cancel {
+    background: rgba(120,120,128,0.32) !important;
+  }
+}
+.large-title { padding: 2px 22px 16px; }
+.large-title h1 {
+  font-size: 38px; font-weight: 700; letter-spacing: -0.6px; line-height: 1.12;
+  background: linear-gradient(120deg, var(--label) 0%, color-mix(in srgb, var(--label) 72%, var(--accent)) 100%);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+html.theme-dark .large-title h1 {
+  background: linear-gradient(120deg, #fff 0%, color-mix(in srgb, #fff 70%, var(--accent-light)) 100%);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.large-sub {
+  margin: 8px 0 0; font-size: 14px; font-weight: 500; color: var(--label2);
+  letter-spacing: -0.1px;
+}
+.scroll { padding-bottom: calc(var(--tab-h) + var(--safe-b) + 36px); }
 
 .hero {
-  margin: 8px 16px 16px;
-  background: rgba(255,255,255,0.72);
-  backdrop-filter: saturate(180%) blur(24px);
-  -webkit-backdrop-filter: saturate(180%) blur(24px);
-  border-radius: var(--r-lg); padding: 22px 18px 16px;
-  animation: scaleIn 0.5s var(--spring-bounce) both;
-  border: 0.5px solid rgba(255,255,255,0.7);
-  box-shadow: 0 8px 28px rgba(0,0,0,0.06), inset 0 0.5px 0 rgba(255,255,255,0.9);
+  margin: 4px 16px 18px;
+  background: linear-gradient(165deg, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.62) 100%);
+  backdrop-filter: saturate(200%) blur(32px);
+  -webkit-backdrop-filter: saturate(200%) blur(32px);
+  border-radius: var(--r-xl); padding: 24px 20px 18px;
+  animation: scaleIn 0.55s var(--spring-bounce) both;
+  border: 0.5px solid rgba(255,255,255,0.85);
+  box-shadow:
+    0 12px 40px rgba(0,0,0,0.07),
+    0 2px 8px rgba(0,0,0,0.03),
+    inset 0 1px 0 rgba(255,255,255,0.95);
+  position: relative;
+  overflow: hidden;
+}
+.hero::after {
+  content: ""; position: absolute; top: -40%; right: -20%; width: 60%; height: 90%;
+  background: radial-gradient(circle, rgba(0,122,255,0.08) 0%, transparent 70%);
+  pointer-events: none;
 }
 html.theme-dark .hero {
-  background: rgba(44,44,46,0.72);
-  border-color: rgba(255,255,255,0.1);
-  box-shadow: 0 8px 28px rgba(0,0,0,0.3), inset 0 0.5px 0 rgba(255,255,255,0.1);
+  background: linear-gradient(165deg, rgba(58,58,60,0.85) 0%, rgba(28,28,30,0.72) 100%);
+  border-color: rgba(255,255,255,0.12);
+  box-shadow: 0 12px 40px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.12);
+}
+html.theme-dark .hero::after {
+  background: radial-gradient(circle, rgba(10,132,255,0.15) 0%, transparent 70%);
 }
 @media (prefers-color-scheme: dark) {
   html.theme-system .hero {
-    background: rgba(44,44,46,0.72);
-    border-color: rgba(255,255,255,0.1);
-    box-shadow: 0 8px 28px rgba(0,0,0,0.3), inset 0 0.5px 0 rgba(255,255,255,0.1);
+    background: linear-gradient(165deg, rgba(58,58,60,0.85) 0%, rgba(28,28,30,0.72) 100%);
+    border-color: rgba(255,255,255,0.12);
+    box-shadow: 0 12px 40px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.12);
+  }
+  html.theme-system .hero::after {
+    background: radial-gradient(circle, rgba(10,132,255,0.15) 0%, transparent 70%);
   }
 }
 .hero-label { font-size: 13px; color: var(--label2); margin-bottom: 4px; }
 .hero-balance {
-  font-size: 42px; font-weight: 700; letter-spacing: 0.3px; font-variant-numeric: tabular-nums; line-height: 1.1;
+  font-size: 44px; font-weight: 700; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; line-height: 1.08;
 }
 .hero-balance.flash { animation: numberFlash 0.4s var(--spring); }
 .hero-balance.pos { color: var(--green); }
@@ -726,9 +963,9 @@ html.theme-dark .hero {
 .month-card {
   flex: 1;
   background: rgba(255,255,255,0.65);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-radius: var(--r-md); padding: 12px 14px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: var(--r-lg); padding: 14px 16px;
   border: 0.5px solid rgba(255,255,255,0.55);
   box-shadow: 0 4px 16px rgba(0,0,0,0.04);
   transition: transform 0.2s var(--spring);
@@ -750,11 +987,11 @@ html.theme-dark .month-card { background: rgba(44,44,46,0.65); border-color: rgb
 
 .search-wrap { margin-bottom: 12px; position: relative; }
 .search-input {
-  width: 100%; height: 36px; border: none; border-radius: var(--r-sm); background: var(--fill);
+  width: 100%; height: 38px; border: none; border-radius: var(--r-md); background: var(--fill);
   padding: 0 12px 0 34px; font-size: 17px; color: var(--label); outline: none; -webkit-appearance: none;
   transition: background 0.2s, box-shadow 0.2s;
 }
-.search-input:focus { background: var(--card); box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 35%, transparent); }
+.search-input:focus { background: var(--card); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 .search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--label3); font-size: 15px; pointer-events: none; }
 .search-clear {
   position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px;
@@ -762,13 +999,13 @@ html.theme-dark .month-card { background: rgba(44,44,46,0.65); border-color: rgb
   display: none; align-items: center; justify-content: center; cursor: pointer;
 }
 
-.segmented { display: flex; background: var(--fill); border-radius: var(--r-sm); padding: 2px; margin-bottom: 12px; position: relative; }
+.segmented { display: flex; background: var(--fill); border-radius: var(--r-md); padding: 3px; margin-bottom: 12px; position: relative; }
 .segmented button {
   flex: 1; border: none; background: transparent; padding: 7px 0; font-size: 13px; font-weight: 500;
-  color: var(--label); border-radius: var(--r-xs); cursor: pointer; position: relative; z-index: 1;
+  color: var(--label); border-radius: var(--r-sm); cursor: pointer; position: relative; z-index: 1;
 }
 .seg-thumb {
-  position: absolute; top: 2px; bottom: 2px; width: calc(33.333% - 1.33px); background: var(--card); border-radius: var(--r-xs);
+  position: absolute; top: 3px; bottom: 3px; width: calc(33.333% - 1.33px); background: var(--card); border-radius: var(--r-sm);
   box-shadow: 0 1px 3px rgba(0,0,0,0.12), 0 1px 1px rgba(0,0,0,0.04);
   transition: transform 0.3s var(--spring); z-index: 0;
 }
@@ -777,11 +1014,11 @@ html.theme-dark .month-card { background: rgba(44,44,46,0.65); border-color: rgb
 .chips::-webkit-scrollbar { display: none; }
 .chip {
   flex-shrink: 0; height: 30px; padding: 0 13px; border-radius: var(--r-pill); font-size: 13px; font-weight: 500;
-  display: inline-flex; align-items: center; background: var(--card); color: var(--blue);
-  border: 1.5px solid var(--blue); cursor: pointer; transition: all 0.22s var(--spring);
+  display: inline-flex; align-items: center; background: var(--card); color: var(--accent);
+  border: 1.5px solid var(--accent); cursor: pointer; transition: all 0.22s var(--spring);
 }
 .chip:active { transform: scale(0.94); }
-.chip.active { background: var(--blue); color: #fff; box-shadow: 0 2px 8px color-mix(in srgb, var(--blue) 35%, transparent); }
+.chip.active { background: var(--accent); color: #fff; box-shadow: 0 2px 8px var(--accent-glow); }
 
 .group {
   background: rgba(255,255,255,0.78);
@@ -797,6 +1034,8 @@ html.theme-dark .group { background: rgba(44,44,46,0.78); border-color: rgba(255
 }
 .day-header { font-size: 13px; font-weight: 600; color: var(--label2); padding: 12px 16px 4px; background: var(--card); }
 .cell {
+  content-visibility: auto;
+  contain-intrinsic-size: 56px;
   display: flex; align-items: center; min-height: 56px; padding: 10px 16px; position: relative; gap: 12px;
   transition: background 0.15s; touch-action: pan-y;
 }
@@ -806,7 +1045,7 @@ html.theme-dark .group { background: rgba(44,44,46,0.78); border-color: rgba(255
   content: ""; position: absolute; left: 60px; right: 0; top: 0; height: 0.5px; background: var(--sep);
 }
 .cell-icon {
-  width: 36px; height: 36px; border-radius: var(--r-sm); display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: var(--r-md); display: flex; align-items: center; justify-content: center;
   font-size: 16px; flex-shrink: 0; color: #fff; transition: transform 0.25s var(--spring-bounce);
 }
 .cell:active .cell-icon { transform: scale(0.9); }
@@ -827,9 +1066,9 @@ html.theme-dark .group { background: rgba(44,44,46,0.78); border-color: rgba(255
 
 .empty { text-align: center; padding: 52px 24px; animation: fadeIn 0.4s ease both; }
 .empty-icon {
-  width: 64px; height: 64px; border-radius: var(--r-md); background: var(--gray5); display: flex;
+  width: 72px; height: 72px; border-radius: var(--r-xl); background: var(--gray5); display: flex;
   align-items: center; justify-content: center; font-size: 30px; margin: 0 auto 14px;
-  animation: pulse 2.4s ease-in-out infinite;
+  /* pulse disabled for perf */
 }
 .empty-title { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
 .empty-desc { font-size: 15px; color: var(--label2); }
@@ -840,10 +1079,11 @@ html.theme-dark .group { background: rgba(44,44,46,0.78); border-color: rgba(255
   left: 0; right: 0; bottom: 0;
   z-index: 100;
   pointer-events: none;
-  padding: 0 20px calc(12px + var(--safe-b));
+  padding: 0 20px calc(14px + var(--safe-b));
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
+  animation: dockIn 0.4s var(--spring-dock) both;
 }
 .dock {
   position: relative;
@@ -851,9 +1091,11 @@ html.theme-dark .group { background: rgba(44,44,46,0.78); border-color: rgba(255
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px;
-  border-radius: var(--r-xl);
-  background: rgba(255,255,255,0.55);
+  height: var(--dock-size);
+  padding: var(--dock-pad);
+  box-sizing: border-box;
+  border-radius: var(--r-2xl);
+  background: rgba(255,255,255,0.62);
   backdrop-filter: saturate(180%) blur(40px) brightness(1.08);
   -webkit-backdrop-filter: saturate(180%) blur(40px) brightness(1.08);
   border: 0.5px solid rgba(255,255,255,0.65);
@@ -861,8 +1103,11 @@ html.theme-dark .group { background: rgba(44,44,46,0.78); border-color: rgba(255
     0 8px 32px rgba(0,0,0,0.12),
     0 2px 8px rgba(0,0,0,0.06),
     inset 0 0.5px 0 rgba(255,255,255,0.8);
-  transition: transform 0.3s var(--spring), box-shadow 0.3s;
+  transition: transform 0.25s var(--spring-dock);
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
 }
+.dock:active { transform: translateZ(0) scale(0.98); }
 @media (prefers-color-scheme: dark) {
   html.theme-system .dock {
     background: rgba(40,40,42,0.55);
@@ -883,85 +1128,124 @@ html.theme-dark .dock {
 }
 .dock-thumb {
   position: absolute;
-  top: 6px; left: 6px;
-  width: 56px; height: 48px;
-  border-radius: var(--r-lg);
-  background: rgba(0,122,255,0.14);
-  box-shadow: inset 0 0 0 0.5px rgba(0,122,255,0.18);
-  transition: transform 0.38s var(--spring);
+  top: var(--dock-pad); left: var(--dock-pad);
+  width: 56px; height: var(--dock-item);
+  border-radius: calc(var(--r-2xl) - 6px);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 22%, transparent);
+  /* 只用 transform 过渡，避免与 animation 抢同一属性（卡顿主因） */
+  transition: transform 0.32s var(--spring-dock);
   z-index: 0;
   pointer-events: none;
+  -webkit-transform: translate3d(0,0,0);
+  transform: translate3d(0,0,0);
 }
-html.theme-dark .dock-thumb { background: rgba(10,132,255,0.22); }
+html.theme-dark .dock-thumb { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 @media (prefers-color-scheme: dark) {
-  html.theme-system .dock-thumb { background: rgba(10,132,255,0.22); }
+  html.theme-system .dock-thumb { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 }
 .dock-item {
   position: relative;
   z-index: 1;
-  width: 56px; height: 48px;
+  width: 56px; height: var(--dock-item);
   border: none; background: transparent;
-  border-radius: var(--r-lg);
+  border-radius: calc(var(--r-2xl) - 6px);
   color: var(--label2);
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
   gap: 2px;
   font-size: 10px; font-weight: 500;
   cursor: pointer;
-  transition: color 0.28s var(--spring), transform 0.2s var(--spring);
+  transition: color 0.28s var(--spring), transform 0.3s var(--spring-elastic);
 }
 .dock-item .dock-glyph {
   width: 22px; height: 22px;
   display: flex; align-items: center; justify-content: center;
-  transition: transform 0.35s var(--spring-bounce);
+  transition: transform 0.4s var(--spring-elastic);
 }
 .dock-item .dock-glyph svg {
   width: 22px; height: 22px;
   stroke: currentColor; fill: none;
   stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
 }
-.dock-item.active { color: var(--blue); }
+.dock-item.active { color: var(--accent); }
 .dock-item.active .dock-glyph {
-  transform: scale(1.12);
-  animation: dockPop 0.4s var(--spring-bounce);
+  transform: scale(1.1);
+  transition: transform 0.28s var(--spring-dock);
 }
-.dock-item:active { transform: scale(0.9); }
-.dock-item.tap-pulse .dock-glyph { animation: dockPop 0.4s var(--spring-bounce); }
+.dock-item:active { transform: scale(0.92); }
+.dock-item.tap-pulse .dock-glyph { transform: scale(1.16); transition: transform 0.28s var(--spring-dock); }
 
-/* FAB 记一笔 */
-.fab {
+/* FAB 记一笔 + 识图（与 Dock 同高 60px） */
+.fab-stack {
+  position: relative;
   pointer-events: auto;
-  width: 60px; height: 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  animation: dockIn 0.4s 0.04s var(--spring-dock) both;
+}
+.fab-secondary {
+  width: 48px; height: 48px;
   border-radius: var(--r-pill);
-  border: none;
-  background: linear-gradient(145deg, #0a84ff 0%, #007aff 45%, #0066d6 100%);
+  border: 0.5px solid rgba(255,255,255,0.55);
+  background: rgba(255,255,255,0.72);
+  color: var(--accent);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow:
+    0 8px 24px rgba(0,0,0,0.1),
+    0 2px 6px rgba(0,0,0,0.06),
+    inset 0 1px 0 rgba(255,255,255,0.9);
+  transition: transform 0.35s var(--spring-elastic), box-shadow 0.25s, opacity 0.2s;
+}
+html.theme-dark .fab-secondary {
+  background: rgba(44,44,46,0.78);
+  border-color: rgba(255,255,255,0.12);
+  color: var(--accent-light);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08);
+}
+.fab-secondary:active { transform: scale(0.86); }
+.fab {
+  position: relative;
+  pointer-events: auto;
+  width: var(--fab-size); height: var(--fab-size);
+  border-radius: var(--r-pill);
+  border: 0.5px solid rgba(255,255,255,0.4);
+  background: linear-gradient(160deg, var(--accent-light) 0%, var(--accent-mid) 45%, var(--accent) 100%);
   color: #fff;
-  font-size: 32px;
+  font-size: 34px;
   font-weight: 300;
   line-height: 1;
   display: flex; align-items: center; justify-content: center;
   cursor: pointer;
   box-shadow:
-    0 10px 28px rgba(0,122,255,0.4),
-    0 4px 10px rgba(0,122,255,0.25),
-    inset 0 1px 0 rgba(255,255,255,0.35);
-  border: 0.5px solid rgba(255,255,255,0.25);
-  transition: transform 0.25s var(--spring-bounce), box-shadow 0.25s;
-  position: relative;
-  overflow: hidden;
+    0 14px 36px var(--accent-glow),
+    0 4px 12px color-mix(in srgb, var(--accent) 25%, transparent),
+    inset 0 1px 0 rgba(255,255,255,0.5);
+  transition: transform 0.35s var(--spring-elastic), box-shadow 0.28s;
+  -webkit-tap-highlight-color: transparent;
+}
+.fab.bounce { animation: fabBounce 0.55s var(--spring-elastic); }
+.fab.open {
+  transform: scale(0.92) rotate(45deg);
+  transition: transform 0.28s var(--spring-dock);
 }
 .fab::after {
   content: "";
   position: absolute; inset: 0;
   border-radius: inherit;
-  background: linear-gradient(180deg, rgba(255,255,255,0.28) 0%, transparent 50%);
+  background: linear-gradient(180deg, rgba(255,255,255,0.32) 0%, transparent 48%);
   pointer-events: none;
 }
 .fab:active {
-  transform: scale(0.88);
+  transform: scale(0.86);
   box-shadow:
-    0 4px 14px rgba(0,122,255,0.35),
-    0 2px 6px rgba(0,122,255,0.2);
+    0 4px 14px var(--accent-glow),
+    0 2px 6px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .fab-label {
   position: absolute;
@@ -1008,8 +1292,8 @@ html.theme-dark .dock-thumb { background: rgba(10,132,255,0.22); }
   animation: fadeUp 0.5s 0.08s var(--spring) both;
 }
 .mini-stat {
-  flex: 1; background: rgba(255,255,255,0.65); backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px); border-radius: var(--r-md); padding: 10px 12px;
+  flex: 1; background: rgba(255,255,255,0.72); backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px); border-radius: var(--r-lg); padding: 12px 14px;
   border: 0.5px solid rgba(255,255,255,0.55);
 }
 html.theme-dark .mini-stat { background: rgba(44,44,46,0.65); border-color: rgba(255,255,255,0.08); }
@@ -1037,6 +1321,43 @@ html.theme-dark .mini-stat { background: rgba(44,44,46,0.65); border-color: rgba
 
 /* Settings */
 .settings-page { min-height: 100vh; }
+
+/* 设置子页 */
+.set-subpage {
+  display: none;
+  animation: none;
+}
+.set-subpage.active {
+  display: block;
+  animation: setPageIn 0.32s var(--spring-dock) both;
+}
+@keyframes setPageIn {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.set-back {
+  color: var(--accent) !important;
+  font-size: 17px !important;
+  font-weight: 400 !important;
+  min-width: 64px !important;
+  justify-self: start;
+  padding: 8px 4px !important;
+}
+#settings-nav-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  width: 100%;
+  padding: 0 8px;
+  height: 36px;
+  box-sizing: border-box;
+}
+#nav-title-settings { grid-column: 2; text-align: center; }
+#settings-nav-bar > span { justify-self: end; }
+.set-icon.teal { background: #30b0c7; }
+.set-icon.red { background: var(--red); }
+.set-icon.gray { background: var(--gray); }
+
 .set-section {
   margin: 20px 16px;
   opacity: 0;
@@ -1077,10 +1398,11 @@ html.theme-dark .set-group { background: rgba(44,44,46,0.78); border-color: rgba
 .set-row.static { cursor: default; }
 .set-row.static:active { background: transparent; transform: none; }
 .set-icon {
-  width: 30px; height: 30px; border-radius: var(--r-xs); display: flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: var(--r-sm); display: flex; align-items: center; justify-content: center;
   font-size: 15px; color: #fff; flex-shrink: 0;
 }
-.set-icon.blue { background: var(--blue); }
+.set-icon.blue { background: var(--accent); }
+.set-icon.accent { background: var(--accent); }
 .set-icon.green { background: var(--green); }
 .set-icon.orange { background: var(--orange); }
 .set-icon.red { background: var(--red); }
@@ -1091,6 +1413,29 @@ html.theme-dark .set-group { background: rgba(44,44,46,0.78); border-color: rgba
 .set-sub { font-size: 13px; color: var(--label2); margin-top: 1px; }
 .set-value { font-size: 17px; color: var(--label2); flex-shrink: 0; }
 .set-chevron { color: var(--label3); font-size: 18px; flex-shrink: 0; margin-left: 4px; }
+
+/* 强调色色点 */
+.accent-swatches { display: flex; flex-wrap: wrap; gap: 12px; width: 100%; padding: 4px 0 2px; }
+.accent-dot {
+  width: 32px; height: 32px; border-radius: 50%; border: none; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.12), inset 0 1px 0 rgba(255,255,255,0.35);
+  transition: transform 0.22s var(--spring), box-shadow 0.22s;
+  position: relative;
+}
+.accent-dot:active { transform: scale(0.9); }
+.accent-dot.active {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--accent), 0 4px 12px var(--accent-glow);
+  transform: scale(1.08);
+}
+.accent-dot.active::after {
+  content: ""; position: absolute; inset: 9px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+}
+.opt-chip.active {
+  background: var(--accent) !important; color: #fff !important;
+  border-color: transparent;
+}
+
 .set-footer { font-size: 13px; color: var(--label2); padding: 8px 16px 0; line-height: 1.4; }
 .guide-panel {
   display: none;
@@ -1101,7 +1446,7 @@ html.theme-dark .set-group { background: rgba(44,44,46,0.78); border-color: rgba
 .guide-panel.open { display: block; animation: fadeUp 0.28s var(--spring) both; }
 .guide-body {
   font-size: 13px; color: var(--label2); line-height: 1.5;
-  background: var(--fill); border-radius: var(--r-sm); padding: 12px 14px;
+  background: var(--fill); border-radius: var(--r-md); padding: 14px 16px;
 }
 .guide-body p { margin: 0 0 8px; }
 .guide-body p:last-child { margin-bottom: 0; }
@@ -1167,25 +1512,48 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: saturate(180%) blur(40px);
   -webkit-backdrop-filter: saturate(180%) blur(40px);
-  border-radius: var(--r-xl) var(--r-xl) 0 0; z-index: 201;
+  border-radius: var(--r-2xl) var(--r-2xl) 0 0; z-index: 201;
   transform: translateY(100%); transition: transform 0.38s var(--spring);
   display: flex; flex-direction: column; overflow: hidden;
   border-top: 0.5px solid rgba(255,255,255,0.4);
   box-shadow: 0 -8px 40px rgba(0,0,0,0.12);
 }
 .sheet.show { transform: translateY(0); }
+/* 弹层打开时减弱底部毛玻璃合成压力，动画仍保留 */
+body.sheet-open .dock,
+body.sheet-open .fab-secondary {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+body.sheet-open .dock-wrap { pointer-events: none; }
 .sheet-nav {
-  flex-shrink: 0; height: 56px; display: flex; align-items: center; justify-content: space-between;
-  padding: 0 16px;
+  flex-shrink: 0;
+  height: 58px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 8px 16px;
   background: transparent;
   border-bottom: 0.5px solid var(--sep);
+  gap: 8px;
+  box-sizing: border-box;
 }
-.sheet-nav-title { font-size: 17px; font-weight: 600; letter-spacing: -0.41px; }
+.sheet-nav-title {
+  grid-column: 2;
+  text-align: center;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.41px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.sheet-nav .nav-btn.cancel { justify-self: start; }
+.sheet-nav .nav-btn.done { justify-self: end; }
 .sheet-body { flex: 1; overflow-y: auto; padding: 20px 16px calc(20px + var(--safe-b)); -webkit-overflow-scrolling: touch; }
 
 .type-picker { display: flex; gap: 10px; margin-bottom: 18px; }
 .type-option {
-  flex: 1; height: 50px; border-radius: var(--r-md); border: none; background: var(--card);
+  flex: 1; height: 50px; border-radius: var(--r-lg); border: none; background: var(--card);
   font-size: 17px; font-weight: 600; color: var(--label2); cursor: pointer;
   display: flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.25s var(--spring);
 }
@@ -1198,7 +1566,7 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
   background: color-mix(in srgb, var(--red) 16%, var(--card)); color: var(--red);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 40%, transparent);
 }
-.form-section { background: var(--card); border-radius: var(--r-md); overflow: hidden; margin-bottom: 16px; }
+.form-section { background: var(--card); border-radius: var(--r-lg); overflow: hidden; margin-bottom: 16px; }
 .form-row { display: flex; align-items: center; min-height: 48px; padding: 0 16px; position: relative; }
 .form-row + .form-row::before {
   content: ""; position: absolute; left: 16px; right: 0; top: 0; height: 0.5px; background: var(--sep);
@@ -1209,7 +1577,7 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
   padding: 12px 0; outline: none; -webkit-appearance: none; text-align: right; font-variant-numeric: tabular-nums;
 }
 .form-field::placeholder { color: var(--label3); }
-.form-field:focus { color: var(--blue); }
+.form-field:focus { color: var(--accent); }
 .suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .suggest span {
   height: 34px; padding: 0 14px; border-radius: var(--r-pill); background: var(--card); font-size: 15px;
@@ -1218,7 +1586,7 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
 }
 .suggest span:active { transform: scale(0.94); background: var(--gray5); }
 .btn-block {
-  width: 100%; height: 52px; border: none; border-radius: var(--r-md); background: var(--blue); color: #fff;
+  width: 100%; height: 52px; border: none; border-radius: var(--r-lg); background: var(--accent); color: #fff;
   font-size: 17px; font-weight: 600; letter-spacing: -0.41px; cursor: pointer;
   transition: opacity 0.15s, transform 0.2s var(--spring);
 }
@@ -1278,6 +1646,14 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
 .alert-btn.destructive { font-weight: 600; color: var(--red); }
 .alert-btn.default { font-weight: 600; }
 .loading { text-align: center; padding: 40px; color: var(--label2); font-size: 15px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 </style>
 </head>
 <body>
@@ -1285,12 +1661,13 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
 <!-- ===== 主页：账目 ===== -->
 <div class="page active" id="page-home">
 <header class="nav" id="nav">
-  <div class="nav-bar">
-    <button class="nav-btn" onclick="openOcr()">识图</button>
+  <div class="nav-bar nav-bar-plain">
     <div class="nav-title" id="nav-title">YSBills</div>
-    <button class="nav-btn bold" onclick="openAdd()">记一笔</button>
   </div>
-  <div class="large-title"><h1>YSBills</h1></div>
+  <div class="large-title">
+    <h1>YSBills</h1>
+    <p class="large-sub" id="large-sub">本地账本 · 点右下角 ＋ 记一笔</p>
+  </div>
 </header>
 <div class="scroll" id="scroll">
   <div class="hero" id="hero">
@@ -1378,233 +1755,361 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
 
 <!-- ===== 设置页 ===== -->
 <div class="page" id="page-settings">
-<header class="nav">
-  <div class="nav-bar">
-    <span style="min-width:44px"></span>
-    <div class="nav-title show">设置</div>
-    <span style="min-width:44px"></span>
+<header class="nav" id="nav-settings">
+  <div class="nav-bar" id="settings-nav-bar">
+    <button type="button" class="nav-btn set-back" id="settings-back" onclick="closeSetPage()" style="display:none;visibility:hidden">‹ 返回</button>
+    <div class="nav-title show" id="nav-title-settings">设置</div>
+    <span style="min-width:64px"></span>
   </div>
-  <div class="large-title"><h1>设置</h1></div>
+  <div class="large-title" id="settings-large-title">
+    <h1 id="settings-h1">设置</h1>
+    <p class="large-sub" id="settings-sub">选择一项进行设置</p>
+  </div>
 </header>
-<div class="scroll settings-page">
-  <div class="set-section">
-    <div class="set-section-title">外观</div>
-    <div class="set-group">
-      <div class="set-row static">
-        <div class="set-icon blue">Aa</div>
-        <div class="set-body"><div class="set-title">主题</div><div class="set-sub">跟随系统或手动选择</div></div>
-      </div>
-      <div class="set-row static" style="padding-top:0;padding-bottom:14px">
-        <div class="opt-chips" id="theme-chips" style="width:100%"></div>
-      </div>
-    </div>
-  </div>
+<div class="scroll settings-page" id="settings-scroll">
 
-  <div class="set-section">
-    <div class="set-section-title">记账</div>
-    <div class="set-group">
-      <div class="set-row static">
-        <div class="set-icon green">¥</div>
-        <div class="set-body"><div class="set-title">本位币</div><div class="set-sub">统计与结余按此币种汇总</div></div>
-      </div>
-      <div class="set-row static" style="padding-top:0;padding-bottom:14px">
-        <div class="opt-chips" id="base-currency-chips" style="width:100%"></div>
-      </div>
-      <div class="set-row static">
-        <div class="set-icon blue">¤</div>
-        <div class="set-body"><div class="set-title">显示符号</div><div class="set-sub">可与本位币独立（仅影响外观）</div></div>
-      </div>
-      <div class="set-row static" style="padding-top:0;padding-bottom:14px">
-        <div class="opt-chips" id="currency-chips" style="width:100%"></div>
-      </div>
-      <div class="set-row" onclick="refreshRates()">
-        <div class="set-icon purple">↻</div>
-        <div class="set-body"><div class="set-title">刷新汇率</div><div class="set-sub" id="rates-info">加载中…</div></div>
-        <span class="set-chevron">›</span>
-      </div>
-      <div class="set-row static">
-        <div class="set-icon orange">±</div>
-        <div class="set-body"><div class="set-title">默认类型</div><div class="set-sub">打开「记一笔」时的默认选项</div></div>
-      </div>
-      <div class="set-row static" style="padding-top:0;padding-bottom:14px">
-        <div class="opt-chips" id="type-chips" style="width:100%"></div>
-      </div>
-      <div class="set-row static">
-        <div class="set-icon purple">!</div>
-        <div class="set-body">
-          <div class="set-title">删除前确认</div>
-          <div class="set-sub">关闭后点击删除将直接生效</div>
+  <!-- 主菜单 -->
+  <div class="set-subpage active" id="set-root">
+    <div class="set-section">
+      <div class="set-section-title">常用</div>
+      <div class="set-group">
+        <div class="set-row" onclick="openSetPage('appearance')">
+          <div class="set-icon blue">Aa</div>
+          <div class="set-body"><div class="set-title">外观</div><div class="set-sub">主题 · 强调色</div></div>
+          <span class="set-chevron">›</span>
         </div>
-        <label class="switch">
-          <input type="checkbox" id="sw-confirm" onchange="toggleSetting('confirm_delete', this.checked)">
-          <span class="switch-slider"></span>
-        </label>
-      </div>
-    </div>
-  </div>
-
-  <div class="set-section">
-    <div class="set-section-title">列表与预算</div>
-    <div class="set-group">
-      <div class="set-row static">
-        <div class="set-icon blue">↕</div>
-        <div class="set-body"><div class="set-title">排序方式</div></div>
-      </div>
-      <div class="set-row static" style="padding-top:0;padding-bottom:14px">
-        <div class="opt-chips" id="sort-chips" style="width:100%"></div>
-      </div>
-      <div class="set-row static">
-        <div class="set-icon orange">▣</div>
-        <div class="set-body">
-          <div class="set-title">月度支出预算</div>
-          <div class="set-sub">0 表示不限制</div>
+        <div class="set-row" onclick="openSetPage('accounting')">
+          <div class="set-icon green">¥</div>
+          <div class="set-body"><div class="set-title">记账与货币</div><div class="set-sub">本位币 · 汇率 · 默认类型</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="openSetPage('list')">
+          <div class="set-icon orange">↕</div>
+          <div class="set-body"><div class="set-title">列表与预算</div><div class="set-sub">排序 · 月度预算</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="openSetPage('categories')">
+          <div class="set-icon purple">＃</div>
+          <div class="set-body"><div class="set-title">快捷分类</div><div class="set-sub">记一笔时的常用分类</div></div>
+          <span class="set-chevron">›</span>
         </div>
       </div>
-      <div class="set-row static" style="padding-top:0;padding-bottom:14px">
-        <input class="form-field" id="budget-input" type="number" inputmode="decimal" placeholder="例如 5000"
-          style="text-align:left;width:100%;padding:8px 0" onchange="saveBudget()" onblur="saveBudget()">
+    </div>
+    <div class="set-section">
+      <div class="set-section-title">数据与工具</div>
+      <div class="set-group">
+        <div class="set-row" onclick="openSetPage('data')">
+          <div class="set-icon blue">↑</div>
+          <div class="set-body"><div class="set-title">数据管理</div><div class="set-sub">导入导出 · 清空</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="openSetPage('ocr')">
+          <div class="set-icon teal">▣</div>
+          <div class="set-body"><div class="set-title">识图记账</div><div class="set-sub">OCR 文本解析入账</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="openSetPage('guide')">
+          <div class="set-icon gray">?</div>
+          <div class="set-body"><div class="set-title">使用教程</div><div class="set-sub">安装 · 汇率 · 快捷指令</div></div>
+          <span class="set-chevron">›</span>
+        </div>
       </div>
     </div>
+    <div class="set-section">
+      <div class="set-section-title">关于</div>
+      <div class="set-group">
+        <div class="set-row" onclick="openSetPage('about')">
+          <div class="set-icon blue">i</div>
+          <div class="set-body"><div class="set-title">关于 YSBills</div><div class="set-sub">版本与环境</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+      </div>
+    </div>
+    <div class="set-footer">YSBills · 数据保存在本地 account.db<br>设置保存在 settings.json · 在 a-Shell 中运行</div>
   </div>
 
-  <div class="set-section">
-    <div class="set-section-title">快捷分类</div>
-    <div class="set-group">
-      <div class="set-row static">
-        <div class="set-body" style="width:100%">
-          <div class="set-sub" style="margin-bottom:8px">记一笔时显示的常用分类，用逗号分隔</div>
-          <input class="form-field" id="quick-cats" style="text-align:left;width:100%;padding:8px 0;font-size:15px"
-            placeholder="餐饮,交通,学习…" onchange="saveQuickCats()" onblur="saveQuickCats()">
+  <!-- 外观 -->
+  <div class="set-subpage" id="set-appearance">
+    <div class="set-section">
+      <div class="set-section-title">主题</div>
+      <div class="set-group">
+        <div class="set-row static">
+          <div class="set-icon blue">Aa</div>
+          <div class="set-body"><div class="set-title">显示模式</div><div class="set-sub">跟随系统或手动选择</div></div>
+        </div>
+        <div class="set-row static" style="padding-top:0;padding-bottom:14px">
+          <div class="opt-chips" id="theme-chips" style="width:100%"></div>
+        </div>
+      </div>
+    </div>
+    <div class="set-section">
+      <div class="set-section-title">主题颜色</div>
+      <div class="set-group">
+        <div class="set-row static">
+          <div class="set-icon accent">●</div>
+          <div class="set-body"><div class="set-title">强调色</div><div class="set-sub">按钮、选中态与加号</div></div>
+        </div>
+        <div class="set-row static" style="padding-top:0;padding-bottom:14px">
+          <div class="accent-swatches" id="accent-swatches"></div>
         </div>
       </div>
     </div>
   </div>
 
-  <div class="set-section">
-    <div class="set-section-title">数据</div>
-    <div class="set-group">
-      <div class="set-row" onclick="doExport()">
-        <div class="set-icon blue">↑</div>
-        <div class="set-body"><div class="set-title">导出 CSV</div><div class="set-sub" id="export-path">export_bill.csv</div></div>
-        <span class="set-chevron">›</span>
+  <!-- 记账与货币 -->
+  <div class="set-subpage" id="set-accounting">
+    <div class="set-section">
+      <div class="set-section-title">货币</div>
+      <div class="set-group">
+        <div class="set-row static">
+          <div class="set-icon green">¥</div>
+          <div class="set-body"><div class="set-title">本位币</div><div class="set-sub">统计与结余按此币种汇总</div></div>
+        </div>
+        <div class="set-row static" style="padding-top:0;padding-bottom:14px">
+          <div class="opt-chips" id="base-currency-chips" style="width:100%"></div>
+        </div>
+        <div class="set-row static">
+          <div class="set-icon blue">¤</div>
+          <div class="set-body"><div class="set-title">显示符号</div><div class="set-sub">可与本位币独立（仅影响外观）</div></div>
+        </div>
+        <div class="set-row static" style="padding-top:0;padding-bottom:14px">
+          <div class="opt-chips" id="currency-chips" style="width:100%"></div>
+        </div>
+        <div class="set-row" onclick="refreshRates()">
+          <div class="set-icon purple">↻</div>
+          <div class="set-body"><div class="set-title">刷新汇率</div><div class="set-sub" id="rates-info">加载中…</div></div>
+          <span class="set-chevron">›</span>
+        </div>
       </div>
-      <div class="set-row" onclick="doImport()">
-        <div class="set-icon green">↓</div>
-        <div class="set-body"><div class="set-title">导入 CSV</div><div class="set-sub">读取同目录 export_bill.csv</div></div>
-        <span class="set-chevron">›</span>
-      </div>
-      <div class="set-row" onclick="repeatLast()">
-        <div class="set-icon orange">↻</div>
-        <div class="set-body"><div class="set-title">重复上一笔</div><div class="set-sub">用最近一笔的内容再记一笔</div></div>
-        <span class="set-chevron">›</span>
-      </div>
-      <div class="set-row static">
-        <div class="set-icon gray">#</div>
-        <div class="set-body"><div class="set-title">记录总数</div></div>
-        <div class="set-value" id="set-count">0</div>
-      </div>
-      <div class="set-row" onclick="confirmClear()">
-        <div class="set-icon red">⌫</div>
-        <div class="set-body"><div class="set-title" style="color:var(--red)">清空全部记录</div><div class="set-sub">不可恢复，请先导出备份</div></div>
-        <span class="set-chevron">›</span>
+    </div>
+    <div class="set-section">
+      <div class="set-section-title">默认行为</div>
+      <div class="set-group">
+        <div class="set-row static">
+          <div class="set-icon orange">±</div>
+          <div class="set-body"><div class="set-title">默认类型</div><div class="set-sub">打开「记一笔」时的默认选项</div></div>
+        </div>
+        <div class="set-row static" style="padding-top:0;padding-bottom:14px">
+          <div class="opt-chips" id="type-chips" style="width:100%"></div>
+        </div>
+        <div class="set-row static">
+          <div class="set-icon purple">!</div>
+          <div class="set-body">
+            <div class="set-title">删除前确认</div>
+            <div class="set-sub">关闭后点击删除将直接生效</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="sw-confirm" onchange="toggleSetting('confirm_delete', this.checked)">
+            <span class="switch-slider"></span>
+          </label>
+        </div>
       </div>
     </div>
   </div>
 
-
-  <div class="set-section">
-    <div class="set-section-title">识图记账</div>
-    <div class="set-group">
-      <div class="set-row" onclick="openOcr()">
-        <div class="set-icon purple">⌁</div>
-        <div class="set-body"><div class="set-title">打开识图记账</div><div class="set-sub">粘贴 OCR 文本或读取收件箱</div></div>
-        <span class="set-chevron">›</span>
+  <!-- 列表与预算 -->
+  <div class="set-subpage" id="set-list">
+    <div class="set-section">
+      <div class="set-section-title">列表</div>
+      <div class="set-group">
+        <div class="set-row static">
+          <div class="set-icon blue">↕</div>
+          <div class="set-body"><div class="set-title">排序方式</div></div>
+        </div>
+        <div class="set-row static" style="padding-top:0;padding-bottom:14px">
+          <div class="opt-chips" id="sort-chips" style="width:100%"></div>
+        </div>
+      </div>
+    </div>
+    <div class="set-section">
+      <div class="set-section-title">预算</div>
+      <div class="set-group">
+        <div class="set-row static">
+          <div class="set-icon orange">▣</div>
+          <div class="set-body">
+            <div class="set-title">月度支出预算</div>
+            <div class="set-sub">0 表示不限制</div>
+          </div>
+        </div>
+        <div class="set-row static" style="padding-top:0;padding-bottom:14px">
+          <input class="form-field" id="budget-input" type="number" inputmode="decimal" placeholder="例如 5000"
+            style="text-align:left;width:100%;padding:8px 0" onchange="saveBudget()" onblur="saveBudget()">
+        </div>
       </div>
     </div>
   </div>
 
-  <div class="set-section">
-    <div class="set-section-title">使用教程</div>
-    <div class="set-group">
-      <div class="set-row" onclick="toggleGuide('g-install')">
-        <div class="set-icon blue">1</div>
-        <div class="set-body"><div class="set-title">安装为 a-Shell 命令</div><div class="set-sub">输入 ysbills 即可启动</div></div>
-        <span class="set-chevron" id="chev-g-install">›</span>
+  <!-- 快捷分类 -->
+  <div class="set-subpage" id="set-categories">
+    <div class="set-section">
+      <div class="set-section-title">常用分类</div>
+      <div class="set-group">
+        <div class="set-row static">
+          <div class="set-body" style="width:100%">
+            <div class="set-sub" style="margin-bottom:8px">记一笔时显示的常用分类，用逗号分隔</div>
+            <input class="form-field" id="quick-cats" style="text-align:left;width:100%;padding:8px 0;font-size:15px"
+              placeholder="餐饮,交通,学习…" onchange="saveQuickCats()" onblur="saveQuickCats()">
+          </div>
+        </div>
       </div>
-      <div class="guide-panel" id="g-install">
-        <div class="guide-body">
-          <p>1. 将 <code>bills_gui.py</code> 与 <code>bills</code> 放在同一目录（如 Documents）</p>
-          <p>2. 在 a-Shell 执行：</p>
-          <pre>cd ~/Documents
-sh bills --install
+    </div>
+  </div>
+
+  <!-- 数据 -->
+  <div class="set-subpage" id="set-data">
+    <div class="set-section">
+      <div class="set-section-title">导入导出</div>
+      <div class="set-group">
+        <div class="set-row" onclick="doExport()">
+          <div class="set-icon blue">↑</div>
+          <div class="set-body"><div class="set-title">导出 CSV</div><div class="set-sub" id="export-path">export_bill.csv</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="doImport()">
+          <div class="set-icon green">↓</div>
+          <div class="set-body"><div class="set-title">导入 CSV</div><div class="set-sub">读取同目录 export_bill.csv</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="repeatLast()">
+          <div class="set-icon orange">↻</div>
+          <div class="set-body"><div class="set-title">重复上一笔</div><div class="set-sub">用最近一笔的内容再记一笔</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+      </div>
+    </div>
+    <div class="set-section">
+      <div class="set-section-title">危险操作</div>
+      <div class="set-group">
+        <div class="set-row" onclick="confirmClear()">
+          <div class="set-icon red">⌫</div>
+          <div class="set-body"><div class="set-title">清空全部记录</div><div class="set-sub">不可恢复，请先导出</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 识图 -->
+  <div class="set-subpage" id="set-ocr">
+    <div class="set-section">
+      <div class="set-section-title">OCR</div>
+      <div class="set-group">
+        <div class="set-row" onclick="openOcr()">
+          <div class="set-icon teal">▣</div>
+          <div class="set-body"><div class="set-title">打开识图记账</div><div class="set-sub">粘贴 OCR 文本或读取收件箱</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+      </div>
+    </div>
+    <div class="set-section">
+      <div class="set-section-title">说明</div>
+      <div class="set-group">
+        <div class="set-row static">
+          <div class="set-body" style="width:100%">
+            <div class="set-sub" style="line-height:1.5">使用 iOS 快捷指令提取截图文字，保存为 ocr_inbox.txt 后在此读取。详细步骤见「使用教程」。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 教程 -->
+  <div class="set-subpage" id="set-guide">
+    <div class="set-section">
+      <div class="set-section-title">教程目录</div>
+      <div class="set-group">
+        <div class="set-row" onclick="openSetPage('g-install')">
+          <div class="set-icon blue">1</div>
+          <div class="set-body"><div class="set-title">安装为 a-Shell 命令</div><div class="set-sub">ysbills 启动</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="openSetPage('g-gui')">
+          <div class="set-icon green">2</div>
+          <div class="set-body"><div class="set-title">图形界面怎么用</div><div class="set-sub">记账 · 筛选 · 编辑</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="openSetPage('g-fx')">
+          <div class="set-icon orange">3</div>
+          <div class="set-body"><div class="set-title">多货币与汇率</div><div class="set-sub">本位币 · 实时换算</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="openSetPage('g-ocr')">
+          <div class="set-icon purple">4</div>
+          <div class="set-body"><div class="set-title">快捷指令截图记账</div><div class="set-sub">OCR → 自动填单</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="openSetPage('g-cli')">
+          <div class="set-icon gray">5</div>
+          <div class="set-body"><div class="set-title">命令行速查</div><div class="set-sub">add / list / stats …</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+        <div class="set-row" onclick="openSetPage('g-files')">
+          <div class="set-icon teal">6</div>
+          <div class="set-body"><div class="set-title">数据文件说明</div><div class="set-sub">db · json · csv</div></div>
+          <span class="set-chevron">›</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 教程详情页 -->
+  <div class="set-subpage" id="set-g-install">
+    <div class="set-section">
+      <div class="set-section-title">安装</div>
+      <div class="set-group"><div class="set-row static"><div class="set-body" style="width:100%"><div class="guide-body" style="display:block;padding:0;background:transparent">
+        <p>在程序所在目录执行：</p>
+        <pre>sh bills --install
 export PATH="$HOME/Documents/bin:$PATH"</pre>
-          <p>3. 之后可直接输入：</p>
-          <pre>ysbills          # 打开图形界面
+        <p>然后：</p>
+        <pre>ysbills          # 打开图形界面
 ysbills help     # 查看命令帮助</pre>
-          <p>若重启后找不到命令，把上面的 <code>export PATH=...</code> 再执行一次，或写入 a-Shell 启动配置。</p>
-        </div>
-      </div>
-
-      <div class="set-row" onclick="toggleGuide('g-gui')">
-        <div class="set-icon green">2</div>
-        <div class="set-body"><div class="set-title">图形界面怎么用</div><div class="set-sub">记账 · 筛选 · 编辑</div></div>
-        <span class="set-chevron" id="chev-g-gui">›</span>
-      </div>
-      <div class="guide-panel" id="g-gui">
-        <div class="guide-body">
-          <p><b>记一笔</b>：点右下角蓝色 ＋</p>
-          <p><b>编辑</b>：点列表中的某一条</p>
-          <p><b>删除</b>：点条目右侧 ×，删除后几秒内可撤销</p>
-          <p><b>筛选</b>：时间（今天/本周/本月）+ 收入/支出 + 分类标签 + 搜索</p>
-          <p><b>预算</b>：在设置里填写「月度支出预算」，首页显示进度条</p>
-          <p><b>导航</b>：左下 Dock 切换「账目 / 设置」</p>
-        </div>
-      </div>
-
-      <div class="set-row" onclick="toggleGuide('g-fx')">
-        <div class="set-icon orange">3</div>
-        <div class="set-body"><div class="set-title">多货币与汇率</div><div class="set-sub">本位币 · 实时换算</div></div>
-        <span class="set-chevron" id="chev-g-fx">›</span>
-      </div>
-      <div class="guide-panel" id="g-fx">
-        <div class="guide-body">
-          <p>1. 在设置中选择<strong>本位币</strong>（统计、结余按此汇总）</p>
-          <p>2. 记一笔时选择<strong>交易币种</strong>，输入金额后会显示换算预览</p>
-          <p>3. 入账时锁定当时汇率，历史记录不随行情波动</p>
-          <p>4. 点「刷新汇率」可强制更新（默认缓存约 1 小时）</p>
-          <p>5. 「显示符号」仅影响界面符号，可与本位币不同</p>
-        </div>
-      </div>
-
-      <div class="set-row" onclick="toggleGuide('g-ocr')">
-        <div class="set-icon purple">4</div>
-        <div class="set-body"><div class="set-title">快捷指令截图记账</div><div class="set-sub">OCR → 自动填单</div></div>
-        <span class="set-chevron" id="chev-g-ocr">›</span>
-      </div>
-      <div class="guide-panel" id="g-ocr">
-        <div class="guide-body">
-          <p><b>推荐快捷指令流程</b></p>
-          <p>1. 动作：截屏 或 选择照片</p>
-          <p>2. 动作：从输入提取文字</p>
-          <p>3. 动作：存储文件 → 保存到与本程序相同目录，文件名：</p>
-          <pre>ocr_inbox.txt</pre>
-          <p>4. 打开本程序 → 左上角「识图」或本页入口</p>
-          <p>5. 点「读取收件箱」→ 检查解析结果 → 确认记账</p>
-          <p>也可把提取文字拷到剪贴板，在识图页长按粘贴。</p>
-          <p>命令行等价：</p>
-          <pre>ysbills ocr          # 只预览
-ysbills ocr-save     # 解析并入账</pre>
-        </div>
-      </div>
-
-      <div class="set-row" onclick="toggleGuide('g-cli')">
-        <div class="set-icon gray">5</div>
-        <div class="set-body"><div class="set-title">命令行速查</div><div class="set-sub">bills add / list / stats …</div></div>
-        <span class="set-chevron" id="chev-g-cli">›</span>
-      </div>
-      <div class="guide-panel" id="g-cli">
-        <div class="guide-body">
-          <pre>ysbills
+        <p>若重启后找不到命令，把上面的 <code>export PATH=...</code> 再执行一次。</p>
+      </div></div></div></div>
+    </div>
+  </div>
+  <div class="set-subpage" id="set-g-gui">
+    <div class="set-section">
+      <div class="set-section-title">界面</div>
+      <div class="set-group"><div class="set-row static"><div class="set-body" style="width:100%"><div class="guide-body" style="display:block;padding:0;background:transparent">
+        <p><b>记一笔</b>：点右下角蓝色 ＋</p>
+        <p><b>编辑</b>：点列表中的某一条</p>
+        <p><b>删除</b>：点条目右侧 ×，删除后几秒内可撤销</p>
+        <p><b>筛选</b>：时间 + 收入/支出 + 分类 + 搜索</p>
+        <p><b>预算</b>：设置「月度支出预算」后首页显示进度</p>
+        <p><b>导航</b>：左下 Dock 切换「账目 / 设置」</p>
+      </div></div></div></div>
+    </div>
+  </div>
+  <div class="set-subpage" id="set-g-fx">
+    <div class="set-section">
+      <div class="set-section-title">汇率</div>
+      <div class="set-group"><div class="set-row static"><div class="set-body" style="width:100%"><div class="guide-body" style="display:block;padding:0;background:transparent">
+        <p>1. 选择<strong>本位币</strong>（统计、结余按此汇总）</p>
+        <p>2. 记一笔时选择<strong>交易币种</strong>，输入金额后显示换算预览</p>
+        <p>3. 入账锁定当时汇率，历史不随行情波动</p>
+        <p>4. 「刷新汇率」强制更新（默认缓存约 1 小时）</p>
+        <p>5. 「显示符号」仅影响界面符号</p>
+      </div></div></div></div>
+    </div>
+  </div>
+  <div class="set-subpage" id="set-g-ocr">
+    <div class="set-section">
+      <div class="set-section-title">OCR</div>
+      <div class="set-group"><div class="set-row static"><div class="set-body" style="width:100%"><div class="guide-body" style="display:block;padding:0;background:transparent">
+        <p>1. 快捷指令：截屏或选图</p>
+        <p>2. 从输入提取文字</p>
+        <p>3. 存储为同目录 <code>ocr_inbox.txt</code></p>
+        <p>4. 设置 → 识图记账 → 读取收件箱</p>
+        <pre>ysbills ocr
+ysbills ocr-save</pre>
+      </div></div></div></div>
+    </div>
+  </div>
+  <div class="set-subpage" id="set-g-cli">
+    <div class="set-section">
+      <div class="set-section-title">命令</div>
+      <div class="set-group"><div class="set-row static"><div class="set-body" style="width:100%"><div class="guide-body" style="display:block;padding:0;background:transparent">
+        <pre>ysbills
 ysbills add 28.5 -c 餐饮 -n 美团
 ysbills add 12 -u USD -c 购物
 ysbills list 20
@@ -1612,44 +2117,44 @@ ysbills stats
 ysbills export
 ysbills rates
 ysbills help</pre>
-          <p><code>-t 收入|支出</code>　<code>-c 分类</code>　<code>-n 备注</code>　<code>-u 币种</code></p>
-        </div>
-      </div>
-
-      <div class="set-row" onclick="toggleGuide('g-files')">
-        <div class="set-icon green">6</div>
-        <div class="set-body"><div class="set-title">数据文件说明</div><div class="set-sub">备份与路径</div></div>
-        <span class="set-chevron" id="chev-g-files">›</span>
-      </div>
-      <div class="guide-panel" id="g-files">
-        <div class="guide-body">
-          <p><code>account.db</code> — 账本数据库（可与原版 bills.py 共用）</p>
-          <p><code>settings.json</code> — 主题、本位币、预算等设置</p>
-          <p><code>rates_cache.json</code> — 汇率缓存</p>
-          <p><code>export_bill.csv</code> — 导出/导入的 CSV</p>
-          <p><code>ocr_inbox.txt</code> — 快捷指令 OCR 收件箱</p>
-          <p>备份时复制整个目录即可。</p>
-        </div>
-      </div>
+      </div></div></div></div>
+    </div>
+  </div>
+  <div class="set-subpage" id="set-g-files">
+    <div class="set-section">
+      <div class="set-section-title">文件</div>
+      <div class="set-group"><div class="set-row static"><div class="set-body" style="width:100%"><div class="guide-body" style="display:block;padding:0;background:transparent">
+        <p><code>account.db</code> — 账本数据库</p>
+        <p><code>settings.json</code> — 主题、币种、预算等</p>
+        <p><code>rates_cache.json</code> — 汇率缓存</p>
+        <p><code>export_bill.csv</code> — 导出/导入 CSV</p>
+        <p><code>ocr_inbox.txt</code> — OCR 收件箱</p>
+      </div></div></div></div>
     </div>
   </div>
 
-  <div class="set-section">
-    <div class="set-section-title">关于</div>
-    <div class="set-group">
-      <div class="set-row static">
-        <div class="set-icon blue">i</div>
-        <div class="set-body"><div class="set-title">版本</div></div>
-        <div class="set-value" id="set-version">1.6.0</div>
-      </div>
-      <div class="set-row static">
-        <div class="set-icon green">◉</div>
-        <div class="set-body"><div class="set-title">运行环境</div></div>
-        <div class="set-value" id="set-env">a-Shell</div>
+  <!-- 关于 -->
+  <div class="set-subpage" id="set-about">
+    <div class="set-section">
+      <div class="set-section-title">信息</div>
+      <div class="set-group">
+        <div class="set-row static">
+          <div class="set-icon blue">i</div>
+          <div class="set-body"><div class="set-title">版本</div><div class="set-sub" id="set-version">—</div></div>
+        </div>
+        <div class="set-row static">
+          <div class="set-icon green">#</div>
+          <div class="set-body"><div class="set-title">记录数</div><div class="set-sub" id="set-count">—</div></div>
+        </div>
+        <div class="set-row static">
+          <div class="set-icon purple">◉</div>
+          <div class="set-body"><div class="set-title">运行环境</div><div class="set-sub" id="set-env">a-Shell</div></div>
+        </div>
       </div>
     </div>
     <div class="set-footer">YSBills · 数据保存在本地 account.db<br>设置保存在 settings.json · 在 a-Shell 中运行</div>
   </div>
+
 </div>
 </div>
 
@@ -1669,15 +2174,20 @@ ysbills help</pre>
       设置
     </button>
   </nav>
-  <button class="fab" id="fab-add" onclick="openAdd()" aria-label="记一笔">＋</button>
+  <div class="fab-stack">
+    <button class="fab-secondary" id="fab-ocr" onclick="openOcr()" aria-label="识图记账" title="识图记账">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M20 7V5a1 1 0 0 0-1-1h-2M4 17v2a1 1 0 0 0 1 1h2M20 17v2a1 1 0 0 1-1 1h-2"/><circle cx="12" cy="12" r="3.2"/><path d="M5 12h2.5M16.5 12H19"/></svg>
+    </button>
+    <button class="fab" id="fab-add" onclick="openAdd()" aria-label="记一笔">＋</button>
+  </div>
 </div>
 
 <div class="sheet-mask" id="mask" onclick="closeSheet()"></div>
 <div class="sheet" id="sheet">
   <div class="sheet-nav">
-    <button class="nav-btn" onclick="closeSheet()">取消</button>
+    <button type="button" class="nav-btn cancel" id="btn-cancel" onclick="closeSheet()">取消</button>
     <div class="sheet-nav-title" id="sheet-title">记一笔</div>
-    <button class="nav-btn bold" id="btn-save" onclick="saveBill()">完成</button>
+    <button type="button" class="nav-btn done" id="btn-save" onclick="saveBill()">完成</button>
   </div>
   <div class="sheet-body">
     <div class="type-picker">
@@ -1713,9 +2223,9 @@ ysbills help</pre>
 <div class="sheet-mask" id="ocr-mask" onclick="closeOcr()"></div>
 <div class="sheet" id="ocr-sheet">
   <div class="sheet-nav">
-    <button class="nav-btn" onclick="closeOcr()">关闭</button>
+    <button type="button" class="nav-btn cancel" id="btn-ocr-cancel" onclick="closeOcr()">取消</button>
     <div class="sheet-nav-title">识图记账</div>
-    <button class="nav-btn bold" onclick="applyOcrParse()">填入</button>
+    <button type="button" class="nav-btn done" id="btn-ocr-apply" onclick="applyOcrParse()">填入</button>
   </div>
   <div class="sheet-body">
     <div class="set-section-title" style="padding:0 0 8px">OCR 文本</div>
@@ -1782,6 +2292,18 @@ const THEMES = [
   { id: 'system', label: '跟随系统' },
   { id: 'light', label: '浅色' },
   { id: 'dark', label: '深色' },
+];
+const ACCENTS = [
+  { id: 'blue',   label: '蓝色', main: '#007aff', light: '#64d2ff', mid: '#0a84ff' },
+  { id: 'purple', label: '紫色', main: '#af52de', light: '#d4a0ff', mid: '#bf5af2' },
+  { id: 'pink',   label: '粉色', main: '#ff2d55', light: '#ff6b8a', mid: '#ff375f' },
+  { id: 'red',    label: '红色', main: '#ff3b30', light: '#ff6961', mid: '#ff453a' },
+  { id: 'orange', label: '橙色', main: '#ff9500', light: '#ffb340', mid: '#ff9f0a' },
+  { id: 'yellow', label: '黄色', main: '#ffcc00', light: '#ffd60a', mid: '#ffd60a' },
+  { id: 'green',  label: '绿色', main: '#34c759', light: '#30d158', mid: '#30d158' },
+  { id: 'mint',   label: '薄荷', main: '#00c7be', light: '#63e6e2', mid: '#00c7be' },
+  { id: 'teal',   label: '青色', main: '#30b0c7', light: '#40c8e0', mid: '#40c8e0' },
+  { id: 'indigo', label: '靛蓝', main: '#5856d6', light: '#7d7aff', mid: '#5e5ce6' },
 ];
 const CURRENCIES = ['¥', '$', '€', '£', '₩', '₹'];
 
@@ -1930,6 +2452,19 @@ function applyTheme(theme) {
   document.documentElement.classList.add('theme-' + (theme || 'system'));
 }
 
+function applyAccent(accentId) {
+  const a = ACCENTS.find(x => x.id === accentId) || ACCENTS[0];
+  const root = document.documentElement;
+  root.style.setProperty('--accent', a.main);
+  root.style.setProperty('--accent-light', a.light);
+  root.style.setProperty('--accent-mid', a.mid);
+  root.style.setProperty('--accent-dark', a.mid);
+  root.style.setProperty('--blue', a.main); // 兼容仍引用 --blue 的样式
+  root.style.setProperty('--accent-soft', 'color-mix(in srgb, ' + a.main + ' 14%, transparent)');
+  root.style.setProperty('--accent-glow', 'color-mix(in srgb, ' + a.main + ' 42%, transparent)');
+  root.setAttribute('data-accent', a.id);
+}
+
 function animateNumber(el, from, to, duration) {
   const start = performance.now();
   const diff = to - from;
@@ -1962,6 +2497,16 @@ function renderSettingsUI() {
     '<button class="opt-chip' + (settings.theme === t.id ? ' active' : '') +
     '" onclick="setSetting(\'theme\',\'' + t.id + '\')">' + t.label + '</button>'
   ).join('');
+  // accent color dots
+  const sw = document.getElementById('accent-swatches');
+  if (sw) {
+    const cur = settings.accent || 'blue';
+    sw.innerHTML = ACCENTS.map(a =>
+      '<button type="button" class="accent-dot' + (cur === a.id ? ' active' : '') +
+      '" style="background:' + a.main + '" title="' + a.label +
+      '" onclick="setSetting(\'accent\',\'' + a.id + '\')" aria-label="' + a.label + '"></button>'
+    ).join('');
+  }
   // base currency ISO
   const baseEl = document.getElementById('base-currency-chips');
   if (baseEl) {
@@ -2022,9 +2567,10 @@ async function setSetting(key, value) {
     if (res.ok) {
       settings = res.settings || settings;
       if (key === 'theme') applyTheme(settings.theme);
+      if (key === 'accent') applyAccent(settings.accent || 'blue');
       if (res.rates) ratesInfo = res.rates;
       renderSettingsUI();
-      if (key === 'currency' || key === 'sort_by' || key === 'month_budget' || key === 'base_currency') {
+      if (key === 'currency' || key === 'sort_by' || key === 'month_budget' || key === 'base_currency' || key === 'accent') {
         if (key === 'base_currency') {
           txCurrency = baseCode();
           renderTxCurrencyChips();
@@ -2068,12 +2614,87 @@ async function confirmClear() {
   } catch (e) { toast('网络错误'); }
 }
 
+
+const SET_PAGE_META = {
+  root: { title: '设置', sub: '选择一项进行设置', back: false },
+  appearance: { title: '外观', sub: '主题与强调色', back: 'root' },
+  accounting: { title: '记账与货币', sub: '本位币 · 汇率 · 默认', back: 'root' },
+  list: { title: '列表与预算', sub: '排序与月度预算', back: 'root' },
+  categories: { title: '快捷分类', sub: '记一笔常用分类', back: 'root' },
+  data: { title: '数据管理', sub: '导入导出与清空', back: 'root' },
+  ocr: { title: '识图记账', sub: 'OCR 解析入账', back: 'root' },
+  guide: { title: '使用教程', sub: '分步说明', back: 'root' },
+  about: { title: '关于', sub: '版本与环境', back: 'root' },
+  'g-install': { title: '安装命令', sub: 'a-Shell', back: 'guide' },
+  'g-gui': { title: '图形界面', sub: '怎么用', back: 'guide' },
+  'g-fx': { title: '多货币', sub: '汇率说明', back: 'guide' },
+  'g-ocr': { title: '截图记账', sub: '快捷指令', back: 'guide' },
+  'g-cli': { title: '命令行', sub: '速查', back: 'guide' },
+  'g-files': { title: '数据文件', sub: '说明', back: 'guide' }
+};
+let currentSetPage = 'root';
+let setPageStack = ['root'];
+
+function openSetPage(id) {
+  if (!SET_PAGE_META[id]) return;
+  const pages = document.querySelectorAll('.set-subpage');
+  pages.forEach(function(el) { el.classList.remove('active'); });
+  const target = document.getElementById('set-' + id);
+  if (!target) return;
+  target.classList.add('active');
+  currentSetPage = id;
+  if (setPageStack[setPageStack.length - 1] !== id) setPageStack.push(id);
+  applySetHeader(id);
+  const sc = document.getElementById('settings-scroll');
+  if (sc) sc.scrollTop = 0;
+  if (id !== 'root') renderSettingsUI();
+}
+
+function closeSetPage() {
+  const meta = SET_PAGE_META[currentSetPage];
+  const back = (meta && meta.back) || 'root';
+  setPageStack.pop();
+  const pages = document.querySelectorAll('.set-subpage');
+  pages.forEach(function(el) { el.classList.remove('active'); });
+  const target = document.getElementById('set-' + back);
+  if (target) target.classList.add('active');
+  currentSetPage = back;
+  applySetHeader(back);
+  const sc = document.getElementById('settings-scroll');
+  if (sc) sc.scrollTop = 0;
+}
+
+function applySetHeader(id) {
+  const meta = SET_PAGE_META[id] || SET_PAGE_META.root;
+  const backBtn = document.getElementById('settings-back');
+  const title = document.getElementById('nav-title-settings');
+  const h1 = document.getElementById('settings-h1');
+  const sub = document.getElementById('settings-sub');
+  if (backBtn) {
+    if (meta.back) {
+      backBtn.style.display = '';
+      backBtn.style.visibility = 'visible';
+      const parent = SET_PAGE_META[meta.back];
+      backBtn.textContent = '‹ ' + (parent ? parent.title : '返回');
+    } else {
+      backBtn.style.display = 'none';
+      backBtn.style.visibility = 'hidden';
+    }
+  }
+  if (title) title.textContent = meta.title;
+  if (h1) h1.textContent = meta.title;
+  if (sub) sub.textContent = meta.sub || '';
+}
+
+
 function moveDockThumb(name) {
   const thumb = document.getElementById('dock-thumb');
   if (!thumb) return;
-  // 0 = 账目, 1 = 设置；每项宽 56 + gap 4
+  // 每项宽 56 + gap 4 = 60；仅改 translate3d，交给 CSS transition（避免 animation 冲突）
   const index = name === 'settings' ? 1 : 0;
-  thumb.style.transform = 'translateX(' + (index * 60) + 'px)';
+  const x = index * 60;
+  thumb.style.webkitTransform = 'translate3d(' + x + 'px,0,0)';
+  thumb.style.transform = 'translate3d(' + x + 'px,0,0)';
 }
 
 function showPage(name) {
@@ -2092,11 +2713,13 @@ function showPage(name) {
   // Dock 状态 + 滑块
   document.getElementById('tab-list').classList.toggle('active', name === 'home');
   document.getElementById('tab-settings').classList.toggle('active', name === 'settings');
-  moveDockThumb(name);
+  // 下一帧再移动滑块，避免与页面切换同帧抢合成
+  requestAnimationFrame(function() { moveDockThumb(name); });
   const activeTab = document.getElementById(name === 'home' ? 'tab-list' : 'tab-settings');
-  activeTab.classList.remove('tap-pulse');
-  void activeTab.offsetWidth;
-  activeTab.classList.add('tap-pulse');
+  if (activeTab) {
+    activeTab.classList.remove('tap-pulse');
+    requestAnimationFrame(function() { activeTab.classList.add('tap-pulse'); });
+  }
 
   // 入场
   setTimeout(() => {
@@ -2111,6 +2734,12 @@ function showPage(name) {
     toEl.classList.add(goingSettings ? 'enter-right' : 'enter-left');
     if (goingSettings) {
       toEl.classList.add('page-settings-anim');
+      currentSetPage = 'root';
+      setPageStack = ['root'];
+      document.querySelectorAll('.set-subpage').forEach(function(el){ el.classList.remove('active'); });
+      var root = document.getElementById('set-root');
+      if (root) root.classList.add('active');
+      applySetHeader('root');
       renderSettingsUI();
     }
     currentPage = name;
@@ -2120,25 +2749,52 @@ function showPage(name) {
   closeSheet();
 }
 
+let _stateSig = '';
+let _loadSeq = 0;
 async function load(animate) {
+  const seq = ++_loadSeq;
   try {
     const data = await api('/state');
+    if (seq !== _loadSeq) return; // 丢弃过期响应，防抖竞态
+    const sig = String((data.bills || []).length) + '|' + (data.stats && data.stats.count) + '|' +
+      (data.stats && data.stats.balance) + '|' + (data.stats && data.stats.month_expend) + '|' +
+      ((data.settings && data.settings.accent) || '') + '|' + ((data.settings && data.settings.theme) || '');
+    const changed = sig !== _stateSig;
+    _stateSig = sig;
     bills = data.bills || [];
     stats = data.stats || {};
     categories = data.categories || [];
     if (data.settings) {
       settings = data.settings;
       applyTheme(settings.theme);
+      applyAccent(settings.accent || 'blue');
     }
     if (data.rates) ratesInfo = data.rates;
     if (data.currency_meta) currencyMeta = data.currency_meta;
     if (!txCurrency) txCurrency = baseCode();
+    // 静默轮询且数据未变：跳过重绘
+    if (animate === false && !changed) return;
     render(animate !== false);
     if (currentPage === 'settings') renderSettingsUI();
+    const src = (ratesInfo && ratesInfo.source) || '';
+    if (animate !== false && (!src || src.indexOf('stale') >= 0 || src === 'pending')) {
+      refreshRatesSilent();
+    }
   } catch (e) {
     document.getElementById('bill-list').innerHTML =
       '<div class="empty"><div class="empty-icon">!</div><div class="empty-title">无法连接</div><div class="empty-desc">请确认服务仍在运行</div></div>';
   }
+}
+
+async function refreshRatesSilent() {
+  try {
+    const res = await api('/rates', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    if (res.ok && res.rates) {
+      ratesInfo = res.rates;
+      if (res.currency_meta) currencyMeta = res.currency_meta;
+      if (currentPage === 'settings') renderSettingsUI();
+    }
+  } catch (e) {}
 }
 
 function dayLabel(dateStr) {
@@ -2290,7 +2946,7 @@ function render(doAnim) {
   const list = document.getElementById('bill-list');
   if (!filtered.length) {
     list.innerHTML = '<div class="empty"><div class="empty-icon">–</div><div class="empty-title">暂无记录</div><div class="empty-desc">' +
-      (searchQ ? '没有匹配的结果' : '点下方「记一笔」开始记账') + '</div></div>';
+      (searchQ ? '没有匹配的结果' : '点右下角 ＋ 开始记账') + '</div></div>';
     return;
   }
 
@@ -2304,7 +2960,7 @@ function render(doAnim) {
     const time = b.created_at && b.created_at.length >= 16 ? b.created_at.slice(11, 16) : '';
     const dateBit = showDate && b.created_at ? dayLabel(b.created_at) + ' ' : '';
     const note = b.note ? ' · ' + esc(b.note) : '';
-    const animStyle = doAnim ? 'animation:fadeUp 0.4s ' + (delay * 0.03) + 's var(--spring) both' : '';
+    const animStyle = (doAnim && delay < 8) ? 'animation:fadeUp 0.28s ' + (delay * 0.018) + 's var(--spring) both' : '';
     delay++;
     return '<div class="cell' + (idx === 0 ? ' first' : '') + '" data-id="' + b.id + '" style="' + animStyle + '" onclick="openEdit(' + b.id + ')">' +
       '<div class="cell-icon ' + (isIn ? 'income' : 'expend') + '">' + catIcon(b.category) + '</div>' +
@@ -2360,10 +3016,11 @@ function setCat(c, el) {
   el.classList.add('active');
   render(true);
 }
+let _searchTimer = null;
 function onSearch(v) {
   searchQ = (v || '').trim();
-  document.getElementById('search-clear').style.display = searchQ ? 'flex' : 'none';
-  render(false);
+  clearTimeout(_searchTimer);
+  _searchTimer = setTimeout(() => render(false), 120);
 }
 function clearSearch() { document.getElementById('search').value = ''; onSearch(''); }
 function pickCat(c) { document.getElementById('f-category').value = c; }
@@ -2473,11 +3130,25 @@ function openAdd() {
   txCurrency = (settings.default_tx_currency || baseCode()).toUpperCase() || baseCode();
   renderTxCurrencyChips();
   updateFxPreview();
+  document.body.classList.add('sheet-open');
   document.getElementById('mask').classList.add('show');
   document.getElementById('sheet').classList.add('show');
   const fab = document.getElementById('fab-add');
-  if (fab) fab.style.transform = 'scale(0.92) rotate(45deg)';
-  setTimeout(() => document.getElementById('f-amount').focus(), 380);
+  if (fab) {
+    // 先播弹性，再切到打开态（避免 animation 与 inline transform 抢同一帧）
+    fab.classList.remove('bounce', 'open');
+    void fab.offsetWidth;
+    fab.classList.add('bounce');
+    setTimeout(function() {
+      fab.classList.remove('bounce');
+      fab.classList.add('open');
+      fab.style.transform = '';
+    }, 420);
+  }
+  setTimeout(function() {
+    var a = document.getElementById('f-amount');
+    if (a) a.focus();
+  }, 380);
 }
 
 function openEdit(id) {
@@ -2492,28 +3163,54 @@ function openEdit(id) {
   txCurrency = (b.currency || baseCode()).toUpperCase();
   renderTxCurrencyChips();
   updateFxPreview();
+  document.body.classList.add('sheet-open');
   document.getElementById('mask').classList.add('show');
   document.getElementById('sheet').classList.add('show');
   const fab = document.getElementById('fab-add');
-  if (fab) fab.style.transform = 'scale(0.92) rotate(45deg)';
+  if (fab) { fab.classList.remove('bounce'); fab.classList.add('open'); fab.style.transform = ''; }
+}
+
+function setSheetBusy(busy) {
+  const save = document.getElementById('btn-save');
+  const cancel = document.getElementById('btn-cancel');
+  if (save) {
+    save.disabled = !!busy;
+    save.textContent = busy ? '保存中…' : '完成';
+  }
+  if (cancel) cancel.disabled = !!busy;
 }
 
 function closeSheet() {
+  var _bs = document.getElementById('btn-save'); if (_bs && _bs.disabled) return;
+  document.body.classList.remove('sheet-open');
   document.getElementById('mask').classList.remove('show');
   document.getElementById('sheet').classList.remove('show');
   const fab = document.getElementById('fab-add');
-  if (fab) fab.style.transform = '';
+  if (fab) {
+    fab.style.transform = '';
+    fab.classList.remove('bounce', 'open');
+  }
+  setSheetBusy(false);
   editingId = null;
+  // 收起键盘
+  try { document.activeElement && document.activeElement.blur(); } catch (e) {}
 }
 
 async function saveBill() {
   const amount = parseFloat(document.getElementById('f-amount').value);
   const category = document.getElementById('f-category').value.trim();
   const note = document.getElementById('f-note').value.trim();
-  if (!amount || amount <= 0) { toast('请输入有效金额'); return; }
-  if (!category) { toast('请输入分类'); return; }
-  const btn = document.getElementById('btn-save');
-  btn.disabled = true;
+  if (!amount || amount <= 0) {
+    toast('请输入有效金额');
+    document.getElementById('f-amount').focus();
+    return;
+  }
+  if (!category) {
+    toast('请输入分类');
+    document.getElementById('f-category').focus();
+    return;
+  }
+  setSheetBusy(true);
   try {
     const path = editingId ? '/update' : '/add';
     const rate = rateToBase(txCurrency);
@@ -2524,11 +3221,24 @@ async function saveBill() {
       body: JSON.stringify(body)
     });
     if (res.ok) {
-      closeSheet(); showSuccess(); await load(true);
+      // 先关表单再刷新，避免界面卡住
+      document.body.classList.remove('sheet-open');
+      document.getElementById('mask').classList.remove('show');
+      document.getElementById('sheet').classList.remove('show');
+      const fab = document.getElementById('fab-add');
+      if (fab) { fab.style.transform = ''; fab.classList.remove('bounce', 'open'); }
+      editingId = null;
+      setSheetBusy(false);
+      showSuccess();
+      await load(true);
+    } else {
+      toast(res.message || '保存失败');
+      setSheetBusy(false);
     }
-    else toast(res.message || '保存失败');
-  } catch (e) { toast('网络错误'); }
-  btn.disabled = false;
+  } catch (e) {
+    toast('网络错误');
+    setSheetBusy(false);
+  }
 }
 
 async function delBill(id, btnEl) {
@@ -2595,8 +3305,14 @@ async function repeatLast() {
   document.getElementById('f-category').value = b.category;
   document.getElementById('f-note').value = b.note || '';
   setType(b.type);
+  txCurrency = (b.currency || baseCode()).toUpperCase();
+  renderTxCurrencyChips();
+  updateFxPreview();
+  document.body.classList.add('sheet-open');
   document.getElementById('mask').classList.add('show');
   document.getElementById('sheet').classList.add('show');
+  const fab = document.getElementById('fab-add');
+  if (fab) { fab.classList.remove('bounce'); fab.classList.add('open'); fab.style.transform = ''; }
 }
 
 async function doExport() {
@@ -2607,22 +3323,68 @@ async function doExport() {
   } catch (e) { toast('网络错误'); }
 }
 
-window.addEventListener('scroll', () => {
-  const t = document.getElementById('nav-title');
-  if (t) t.classList.toggle('show', window.scrollY > 40);
-}, { passive: true });
+function updateLargeSub() {
+  const el = document.getElementById('large-sub');
+  if (!el) return;
+  const now = new Date();
+  const wk = ['日','一','二','三','四','五','六'][now.getDay()];
+  el.textContent = (now.getMonth() + 1) + '月' + now.getDate() + '日 周' + wk + ' · 点右下角 ＋ 记一笔';
+}
 
+// 滚动标题：rAF 节流，减少 sticky+blur 合成压力
+var _scrollTick = false;
+function onPageScroll(sc, nav, title) {
+  if (_scrollTick) return;
+  _scrollTick = true;
+  requestAnimationFrame(function() {
+    _scrollTick = false;
+    var y = (sc && sc.scrollTop) || window.scrollY || 0;
+    if (nav) nav.classList.toggle('scrolled', y > 8);
+    if (title) title.classList.toggle('show', y > 48);
+  });
+}
+document.querySelectorAll('.page .scroll').forEach(function(sc) {
+  sc.addEventListener('scroll', function() {
+    var page = sc.closest('.page');
+    if (!page) return;
+    onPageScroll(sc, page.querySelector('.nav'), page.querySelector('.nav-title'));
+  }, { passive: true });
+});
+
+updateLargeSub();
 document.getElementById('seg-thumb').style.transform = 'translateX(0%)';
+
+document.addEventListener('keydown', function(e) {
+  if (e.key !== 'Enter') return;
+  var sheet = document.getElementById('sheet');
+  if (!sheet || !sheet.classList.contains('show')) return;
+  var tag = (e.target && e.target.tagName) || '';
+  if (tag === 'TEXTAREA') return;
+  e.preventDefault();
+  saveBill();
+});
+
 load(true);
-setInterval(() => load(false), 8000);
+// 仅在前台、无弹层时轮询（保留动画，减少无效重绘）
+setInterval(function() {
+  if (document.hidden) return;
+  var sh = document.getElementById('sheet');
+  var ocr = document.getElementById('ocr-sheet');
+  if (sh && sh.classList.contains('show')) return;
+  if (ocr && ocr.classList.contains('show')) return;
+  load(false);
+}, 20000);
 </script>
 </body>
 </html>
 '''
 
 
+PAGE_HTML_BYTES = PAGE_HTML.encode("utf-8")
+
+
 class Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.0"
+    protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
         pass
@@ -2635,13 +3397,20 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            # a-Shell WKWebView 下短连接更稳，避免半开连接卡住
+            self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
     def _json(self, obj):
-        self._send(200, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
+        # separators 压缩体积，加快 a-Shell WKWebView 解析
+        self._send(
+            200,
+            json.dumps(obj, ensure_ascii=False, separators=(",", ":")),
+            "application/json; charset=utf-8",
+        )
 
     def _check_key(self):
         path = self.path.split("?")[0]
@@ -2656,23 +3425,15 @@ class Handler(BaseHTTPRequestHandler):
         if rest is None:
             return
         if rest in ("/", "/index.html"):
-            self._send(200, PAGE_HTML, "text/html; charset=utf-8")
+            self._send(200, PAGE_HTML_BYTES, "text/html; charset=utf-8")
             return
         if rest == "/api/state":
-            s = load_settings()
-            s["_version"] = APP_VERSION
-            self._json({
-                "bills": get_all_bills(),
-                "stats": get_stats(),
-                "categories": get_categories(),
-                "settings": s,
-                "rates": get_rates(force=False),
-                "currency_meta": CURRENCY_META,
-            })
+            # 单连接 + 无网汇率，降低首屏与轮询延迟
+            self._json(build_app_state())
             return
         if rest == "/api/rates":
             force = "force=1" in (self.path.split("?")[1] if "?" in self.path else "")
-            rates = get_rates(force=force)
+            rates = get_rates(force=force, allow_network=True)
             return self._json({"ok": True, "rates": rates, "currency_meta": CURRENCY_META})
         if rest == "/api/settings":
             s = load_settings()
@@ -3040,6 +3801,11 @@ def run_gui():
     print(f"数据文件：{DB_FILE}")
     print(f"设置文件：{SETTINGS_FILE}")
     print("正在启动图形界面…")
+    # 加快端口复用，减少 TIME_WAIT 导致的二次启动失败
+    try:
+        ThreadingHTTPServer.allow_reuse_address = True
+    except Exception:
+        pass
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
     url = f"http://127.0.0.1:{PORT}/{SECRET_KEY}/"
@@ -3048,10 +3814,18 @@ def run_gui():
 
     def open_later():
         import time
-        time.sleep(0.4)
+        time.sleep(0.05)  # 仅等待监听就绪
         open_browser(url)
 
+    def warm_rates():
+        try:
+            get_rates(force=False, allow_network=True)
+        except Exception:
+            pass
+
     threading.Thread(target=open_later, daemon=True).start()
+    # 后台预热汇率，不挡首屏
+    threading.Thread(target=warm_rates, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
