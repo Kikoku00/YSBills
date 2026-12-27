@@ -32,11 +32,12 @@ SETTINGS_FILE = os.path.join(BASE_DIR, "settings.json")
 TIME_FMT = "%Y-%m-%d %H:%M:%S"
 SECRET_KEY = os.urandom(8).hex()
 PORT = 8765
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.8.4"
 
 DEFAULT_SETTINGS = {
     "theme": "system",          # system | light | dark
     "accent": "blue",           # 强调色
+    "glass_level": 50,          # iOS 27 液态玻璃滑块: 0(清透) - 50(标准) - 100(磨砂)
     "currency": "¥",            # 显示符号
     "base_currency": "CNY",     # 本位币 ISO
     "default_tx_currency": "",  # 空=跟随本位币
@@ -711,30 +712,46 @@ PAGE_HTML = r'''<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <title>YSBills</title>
 <style>
 :root {
-  --bg: #f2f2f7; --card: #ffffff; --label: #000000;
+  --bg: #f5f5f7; --card: #ffffff; --label: #000000;
   --label2: rgba(60,60,67,0.6); --label3: rgba(60,60,67,0.3);
   --sep: rgba(60,60,67,0.29); --fill: rgba(120,120,128,0.2);
   --blue: #007aff; --green: #34c759; --red: #ff3b30; --orange: #ff9500;
   --accent: #007aff; --accent-light: #64d2ff; --accent-dark: #0a84ff; --accent-mid: #0a84ff;
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --accent-glow: color-mix(in srgb, var(--accent) 42%, transparent);
-  --gray: #8e8e93; --gray4: #d1d1d6; --gray5: #e5e5ea; --gray6: #f2f2f7;
+  --gray: #8e8e93; --gray4: #d1d1d6; --gray5: #e5e5ea; --gray6: #f5f5f7;
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
   --tab-h: 49px;
   --spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --duration-press: 0.1s;
   --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --spring-elastic: cubic-bezier(0.28, 1.2, 0.32, 1);
-  --spring-dock: cubic-bezier(0.32, 0.72, 0, 1);
-  --dock-size: 60px;
-  --dock-item: 50px;
-  --dock-pad: 5px;
-  --fab-size: 60px;
+  --spring-dock: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-dock-thumb: cubic-bezier(0.34, 1.15, 0.32, 1);
+  --dock-size: 64px;
+  --dock-item: 54px;
+  --dock-pad: 6px;
+  --dock-slot: 72px;   /* 单项宽度，iOS 27 更宽触控区 */
+  --dock-gap: 6px;
+  --fab-size: 64px;
+  /* 液态玻璃材质 */
+  --glass-bg: rgba(255, 255, 255, 0.55);
+  --glass-bg-strong: rgba(255, 255, 255, 0.72);
+  --glass-border: rgba(255, 255, 255, 0.7);
+  --glass-highlight: rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 6px 24px rgba(0, 0, 0, 0.06), 0 1px 4px rgba(0, 0, 0, 0.03);
+  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset 0 -0.5px 0 rgba(0, 0, 0, 0.04);
+  --glass-blur: saturate(200%) blur(40px) brightness(1.08);
   /* iOS 26+ 大圆角体系 */
   --r-xs: 12px;
   --r-sm: 16px;
@@ -749,6 +766,24 @@ html.theme-dark, html.theme-dark:root {
   --label2: rgba(235,235,245,0.6); --label3: rgba(235,235,245,0.3);
   --sep: rgba(84,84,88,0.65); --fill: rgba(120,120,128,0.36);
   --gray4: #3a3a3c; --gray5: #2c2c2e; --gray6: #1c1c1e;
+  --glass-bg: rgba(40, 40, 42, 0.48);
+  --glass-bg-strong: rgba(44, 44, 46, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.18);
+  --glass-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -0.5px 0 rgba(0, 0, 0, 0.3);
+  --glass-blur: saturate(180%) blur(40px) brightness(1.05);
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-system, html.theme-system:root {
+    --glass-bg: rgba(40, 40, 42, 0.48);
+    --glass-bg-strong: rgba(44, 44, 46, 0.62);
+    --glass-border: rgba(255, 255, 255, 0.14);
+    --glass-highlight: rgba(255, 255, 255, 0.18);
+    --glass-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+    --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -0.5px 0 rgba(0, 0, 0, 0.3);
+    --glass-blur: saturate(180%) blur(40px) brightness(1.05);
+  }
 }
 @media (prefers-color-scheme: dark) {
   html.theme-system {
@@ -761,18 +796,37 @@ html.theme-dark, html.theme-dark:root {
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 html, body {
   height: 100%; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", sans-serif;
-  font-size: 17px; color: var(--label); background: var(--bg); -webkit-font-smoothing: antialiased; overflow-x: hidden;
+  font-size: 17px; color: var(--label);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased; overflow-x: hidden;
+  overscroll-behavior: none; /* 减少 a-Shell 内下拉刷新抢滚动 */
+  -webkit-text-size-adjust: 100%;
 }
+button, a, .chip, .period-chip, .dock-item, .fab, .nav-btn, .set-row, .cell {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation; /* 去掉约 300ms 点击延迟 */
+}
+input, textarea {
+  font-size: 16px; /* 防止 iOS 聚焦输入时整页缩放 */
+  touch-action: manipulation;
+}
+.page, .sheet-mask, .sheet, .toast, .alert-mask {
+  position: relative;
+  z-index: 1;
+}
+.sheet-mask { z-index: 200; }
+.sheet { z-index: 201; }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes scaleIn { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
 @keyframes numberFlash { 0% { transform: scale(1); } 40% { transform: scale(1.08); } 100% { transform: scale(1); } }
 @keyframes rowOut { to { opacity: 0; transform: translateX(-40px); height: 0; margin: 0; padding-top: 0; padding-bottom: 0; } }
 @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.04); } }
-@keyframes pageInRight { from { opacity: 0; transform: translateX(28px) scale(0.98); } to { opacity: 1; transform: translateX(0) scale(1); } }
-@keyframes pageInLeft { from { opacity: 0; transform: translateX(-28px) scale(0.98); } to { opacity: 1; transform: translateX(0) scale(1); } }
-@keyframes pageOutLeft { from { opacity: 1; transform: translateX(0) scale(1); } to { opacity: 0; transform: translateX(-20px) scale(0.98); } }
-@keyframes pageOutRight { from { opacity: 1; transform: translateX(0) scale(1); } to { opacity: 0; transform: translateX(20px) scale(0.98); } }
+@keyframes pageInRight { from { opacity: 0; transform: translate3d(24px,0,0); } to { opacity: 1; transform: translate3d(0,0,0); } }
+@keyframes pageInLeft { from { opacity: 0; transform: translate3d(-24px,0,0); } to { opacity: 1; transform: translate3d(0,0,0); } }
+@keyframes pageOutLeft { from { opacity: 1; transform: translate3d(0,0,0); } to { opacity: 0; transform: translate3d(-16px,0,0); } }
+@keyframes pageOutRight { from { opacity: 1; transform: translate3d(0,0,0); } to { opacity: 0; transform: translate3d(16px,0,0); } }
 @keyframes dockPop {
   0% { transform: scale(1); }
   35% { transform: scale(1.22); }
@@ -804,18 +858,70 @@ html, body {
 @keyframes switchOn { from { transform: scale(0.9); opacity: 0.6; } to { transform: scale(1); opacity: 1; } }
 @keyframes chipPop { 0% { transform: scale(0.85); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
 
+/* —— Liquid Glass 公共材质 —— */
+.glass {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-inset);
+  position: relative;
+  overflow: hidden;
+}
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    165deg,
+    var(--glass-highlight) 0%,
+    transparent 42%,
+    transparent 58%,
+    rgba(0,0,0,0.03) 100%
+  );
+  opacity: 0.9;
+}
+.glass-strong {
+  background: var(--glass-bg-strong);
+  backdrop-filter: saturate(220%) blur(48px) brightness(1.1);
+  -webkit-backdrop-filter: saturate(220%) blur(48px) brightness(1.1);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-inset);
+  position: relative;
+  overflow: hidden;
+}
+.glass-strong::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--glass-highlight) 0%, transparent 45%);
+}
+
+
 .nav {
   position: sticky; top: 0; z-index: 50;
-  background: color-mix(in srgb, var(--bg) 68%, transparent);
-  backdrop-filter: saturate(220%) blur(32px) brightness(1.04);
-  -webkit-backdrop-filter: saturate(220%) blur(32px) brightness(1.04);
+  background: var(--bg);
   border-bottom: 0.5px solid transparent;
+  /* 全屏自有 WebView 时需要刘海安全区；a-Shell 有栏时仍可为 0 */
   padding-top: var(--safe-t);
   transition: border-color 0.25s, background 0.25s;
 }
 .nav.scrolled {
-  border-bottom-color: color-mix(in srgb, var(--sep) 80%, transparent);
+  background: var(--bg);
+  border-bottom-color: color-mix(in srgb, var(--sep) 40%, transparent);
 }
+html.theme-dark .nav,
+html.theme-dark .nav.scrolled {
+  background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-system .nav, html.theme-system .nav.scrolled { background: var(--bg); }
+}
+
 .nav-bar {
   height: 36px; display: flex; align-items: center; justify-content: center;
   padding: 0 20px;
@@ -836,7 +942,7 @@ html, body {
   -webkit-tap-highlight-color: transparent;
   appearance: none; -webkit-appearance: none;
 }
-.nav-btn:active { opacity: 0.55; transform: scale(0.94); }
+.nav-btn:active { opacity: 0.55; transform: scale(0.97); transition: transform 0.1s ease-out, opacity 0.1s ease-out; }
 .nav-btn.bold { font-weight: 600; }
 .nav-btn:disabled { opacity: 0.35; pointer-events: none; }
 /* Sheet 顶部：取消 / 完成 —— 明确双态 */
@@ -888,7 +994,7 @@ html.theme-dark .sheet-nav .nav-btn.cancel {
     background: rgba(120,120,128,0.32) !important;
   }
 }
-.large-title { padding: 2px 22px 16px; }
+.large-title { padding: 6px 22px 14px; }
 .large-title h1 {
   font-size: 38px; font-weight: 700; letter-spacing: -0.6px; line-height: 1.12;
   background: linear-gradient(120deg, var(--label) 0%, color-mix(in srgb, var(--label) 72%, var(--accent)) 100%);
@@ -908,18 +1014,30 @@ html.theme-dark .large-title h1 {
 
 .hero {
   margin: 4px 16px 18px;
-  background: linear-gradient(165deg, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.62) 100%);
-  backdrop-filter: saturate(200%) blur(32px);
-  -webkit-backdrop-filter: saturate(200%) blur(32px);
+  background: var(--glass-bg-strong);
+  backdrop-filter: saturate(220%) blur(40px) brightness(1.1);
+  -webkit-backdrop-filter: saturate(220%) blur(40px) brightness(1.1);
   border-radius: var(--r-xl); padding: 24px 20px 18px;
   animation: scaleIn 0.55s var(--spring-bounce) both;
-  border: 0.5px solid rgba(255,255,255,0.85);
-  box-shadow:
-    0 12px 40px rgba(0,0,0,0.07),
-    0 2px 8px rgba(0,0,0,0.03),
-    inset 0 1px 0 rgba(255,255,255,0.95);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-inset);
   position: relative;
   overflow: hidden;
+}
+.hero::before {
+  content: "";
+  position: absolute; inset: 0;
+  border-radius: inherit; pointer-events: none;
+  background: linear-gradient(145deg, var(--glass-highlight) 0%, transparent 40%, transparent 70%, rgba(0,0,0,0.03) 100%);
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  top: -40%; left: -20%;
+  width: 70%; height: 80%;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 18%, transparent) 0%, transparent 70%);
+  pointer-events: none;
 }
 .hero::after {
   content: ""; position: absolute; top: -40%; right: -20%; width: 60%; height: 90%;
@@ -974,7 +1092,7 @@ html.theme-dark .month-card { background: rgba(44,44,46,0.65); border-color: rgb
 @media (prefers-color-scheme: dark) {
   html.theme-system .month-card { background: rgba(44,44,46,0.65); border-color: rgba(255,255,255,0.08); }
 }
-.month-card:active { transform: scale(0.97); }
+.month-card:active { transform: scale(0.97); transition: transform 0.1s ease-out; }
 .month-card-label { font-size: 12px; color: var(--label2); }
 .month-card-value { font-size: 18px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
 
@@ -1015,18 +1133,16 @@ html.theme-dark .month-card { background: rgba(44,44,46,0.65); border-color: rgb
 .chip {
   flex-shrink: 0; height: 30px; padding: 0 13px; border-radius: var(--r-pill); font-size: 13px; font-weight: 500;
   display: inline-flex; align-items: center; background: var(--card); color: var(--accent);
-  border: 1.5px solid var(--accent); cursor: pointer; transition: all 0.22s var(--spring);
+  border: 1.5px solid var(--accent); cursor: pointer; transition: transform 0.22s var(--spring), background 0.22s var(--spring), color 0.22s var(--spring), opacity 0.22s var(--spring);
 }
-.chip:active { transform: scale(0.94); }
+.chip:active { transform: scale(0.97); transition: transform 0.1s ease-out; }
 .chip.active { background: var(--accent); color: #fff; box-shadow: 0 2px 8px var(--accent-glow); }
 
 .group {
-  background: rgba(255,255,255,0.78);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: #ffffff;
   border-radius: var(--r-md); overflow: hidden;
-  border: 0.5px solid rgba(255,255,255,0.55);
-  box-shadow: 0 4px 20px rgba(0,0,0,0.04);
+  border: 0.5px solid rgba(0,0,0,0.04);
+  box-shadow: none;
 }
 html.theme-dark .group { background: rgba(44,44,46,0.78); border-color: rgba(255,255,255,0.08); }
 @media (prefers-color-scheme: dark) {
@@ -1062,7 +1178,7 @@ html.theme-dark .group { background: rgba(44,44,46,0.78); border-color: rgba(255
   font-size: 15px; display: flex; align-items: center; justify-content: center; cursor: pointer;
   margin-left: 6px; flex-shrink: 0; transition: transform 0.15s, background 0.15s;
 }
-.cell-delete:active { transform: scale(0.85); background: var(--gray4); }
+.cell-delete:active { transform: scale(0.92); background: var(--gray4); transition: transform 0.1s ease-out, background 0.1s ease-out; }
 
 .empty { text-align: center; padding: 52px 24px; animation: fadeIn 0.4s ease both; }
 .empty-icon {
@@ -1079,7 +1195,7 @@ html.theme-dark .group { background: rgba(44,44,46,0.78); border-color: rgba(255
   left: 0; right: 0; bottom: 0;
   z-index: 100;
   pointer-events: none;
-  padding: 0 20px calc(14px + var(--safe-b));
+  padding: 0 16px calc(14px + var(--safe-b));
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -1090,52 +1206,42 @@ html.theme-dark .group { background: rgba(44,44,46,0.78); border-color: rgba(255
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--dock-gap);
   height: var(--dock-size);
-  padding: var(--dock-pad);
+  min-width: calc(var(--dock-slot) * 2 + var(--dock-gap) + var(--dock-pad) * 2);
+  padding: var(--dock-pad) calc(var(--dock-pad) + 4px);
   box-sizing: border-box;
-  border-radius: var(--r-2xl);
-  background: rgba(255,255,255,0.62);
-  backdrop-filter: saturate(180%) blur(40px) brightness(1.08);
-  -webkit-backdrop-filter: saturate(180%) blur(40px) brightness(1.08);
-  border: 0.5px solid rgba(255,255,255,0.65);
-  box-shadow:
-    0 8px 32px rgba(0,0,0,0.12),
-    0 2px 8px rgba(0,0,0,0.06),
-    inset 0 0.5px 0 rgba(255,255,255,0.8);
+  border-radius: 999px;
+  background: #ffffff;
+  border: 0.5px solid rgba(0,0,0,0.06);
+  box-shadow: none;
   transition: transform 0.25s var(--spring-dock);
   -webkit-transform: translateZ(0);
   transform: translateZ(0);
 }
-.dock:active { transform: translateZ(0) scale(0.98); }
+.dock:active { transform: translateZ(0) scale(0.98); transition: transform 0.1s ease-out; }
 @media (prefers-color-scheme: dark) {
   html.theme-system .dock {
-    background: rgba(40,40,42,0.55);
-    border-color: rgba(255,255,255,0.12);
-    box-shadow:
-      0 8px 32px rgba(0,0,0,0.4),
-      0 2px 8px rgba(0,0,0,0.25),
-      inset 0 0.5px 0 rgba(255,255,255,0.12);
+    background: #2c2c2e;
+    border-color: rgba(255,255,255,0.1);
+    box-shadow: none;
   }
 }
 html.theme-dark .dock {
-  background: rgba(40,40,42,0.55);
-  border-color: rgba(255,255,255,0.12);
-  box-shadow:
-    0 8px 32px rgba(0,0,0,0.4),
-    0 2px 8px rgba(0,0,0,0.25),
-    inset 0 0.5px 0 rgba(255,255,255,0.12);
+  background: #2c2c2e;
+  border-color: rgba(255,255,255,0.1);
+  box-shadow: none;
 }
 .dock-thumb {
   position: absolute;
-  top: var(--dock-pad); left: var(--dock-pad);
-  width: 56px; height: var(--dock-item);
-  border-radius: calc(var(--r-2xl) - 6px);
+  top: var(--dock-pad); left: calc(var(--dock-pad) + 4px);
+  width: var(--dock-slot); height: var(--dock-item);
+  border-radius: 999px;
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--accent) 22%, transparent);
-  /* 只用 transform 过渡，避免与 animation 抢同一属性（卡顿主因） */
-  transition: transform 0.32s var(--spring-dock);
-  z-index: 0;
+  transition: transform 0.42s var(--spring-dock-thumb);
+  will-change: transform;
+  z-index: 1;
   pointer-events: none;
   -webkit-transform: translate3d(0,0,0);
   transform: translate3d(0,0,0);
@@ -1146,35 +1252,42 @@ html.theme-dark .dock-thumb { background: color-mix(in srgb, var(--accent) 22%, 
 }
 .dock-item {
   position: relative;
-  z-index: 1;
-  width: 56px; height: var(--dock-item);
+  z-index: 3;
+  width: var(--dock-slot); height: var(--dock-item);
   border: none; background: transparent;
-  border-radius: calc(var(--r-2xl) - 6px);
+  border-radius: 999px;
   color: var(--label2);
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
   gap: 2px;
-  font-size: 10px; font-weight: 500;
+  font-size: 11px; font-weight: 500;
+  letter-spacing: -0.1px;
   cursor: pointer;
-  transition: color 0.28s var(--spring), transform 0.3s var(--spring-elastic);
+  transition: color 0.32s var(--spring-dock), transform 0.28s var(--spring-dock);
 }
 .dock-item .dock-glyph {
-  width: 22px; height: 22px;
+  width: 24px; height: 24px;
   display: flex; align-items: center; justify-content: center;
-  transition: transform 0.4s var(--spring-elastic);
+  transition: transform 0.4s var(--spring-dock-thumb);
 }
 .dock-item .dock-glyph svg {
-  width: 22px; height: 22px;
+  width: 24px; height: 24px;
   stroke: currentColor; fill: none;
   stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
 }
 .dock-item.active { color: var(--accent); }
 .dock-item.active .dock-glyph {
-  transform: scale(1.1);
-  transition: transform 0.28s var(--spring-dock);
+  transform: scale(1.12);
 }
-.dock-item:active { transform: scale(0.92); }
-.dock-item.tap-pulse .dock-glyph { transform: scale(1.16); transition: transform 0.28s var(--spring-dock); }
+.dock-item:active { transform: scale(0.97); transition: transform 0.1s ease-out; }
+.dock-item.tap-pulse .dock-glyph {
+  animation: dockGlyphPulse 0.45s var(--spring-dock-thumb);
+}
+@keyframes dockGlyphPulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.2); }
+  100% { transform: scale(1.12); }
+}
 
 /* FAB 记一笔 + 识图（与 Dock 同高 60px） */
 .fab-stack {
@@ -1189,26 +1302,23 @@ html.theme-dark .dock-thumb { background: color-mix(in srgb, var(--accent) 22%, 
 .fab-secondary {
   width: 48px; height: 48px;
   border-radius: var(--r-pill);
-  border: 0.5px solid rgba(255,255,255,0.55);
-  background: rgba(255,255,255,0.72);
+  border: 0.5px solid rgba(0,0,0,0.06);
+  background: #ffffff;
   color: var(--accent);
   display: flex; align-items: center; justify-content: center;
   cursor: pointer;
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  box-shadow:
-    0 8px 24px rgba(0,0,0,0.1),
-    0 2px 6px rgba(0,0,0,0.06),
-    inset 0 1px 0 rgba(255,255,255,0.9);
-  transition: transform 0.35s var(--spring-elastic), box-shadow 0.25s, opacity 0.2s;
+  box-shadow: none;
+  transition: transform 0.35s var(--spring-elastic), opacity 0.2s;
+  position: relative;
+  overflow: hidden;
 }
 html.theme-dark .fab-secondary {
   background: rgba(44,44,46,0.78);
   border-color: rgba(255,255,255,0.12);
   color: var(--accent-light);
-  box-shadow: 0 8px 24px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08);
 }
-.fab-secondary:active { transform: scale(0.86); }
+.fab-secondary:active { transform: scale(0.96); transition: transform 0.1s ease-out; }
 .fab {
   position: relative;
   pointer-events: auto;
@@ -1222,12 +1332,10 @@ html.theme-dark .fab-secondary {
   line-height: 1;
   display: flex; align-items: center; justify-content: center;
   cursor: pointer;
-  box-shadow:
-    0 14px 36px var(--accent-glow),
-    0 4px 12px color-mix(in srgb, var(--accent) 25%, transparent),
-    inset 0 1px 0 rgba(255,255,255,0.5);
+  box-shadow: none;
   transition: transform 0.35s var(--spring-elastic), box-shadow 0.28s;
   -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
 }
 .fab.bounce { animation: fabBounce 0.55s var(--spring-elastic); }
 .fab.open {
@@ -1238,14 +1346,12 @@ html.theme-dark .fab-secondary {
   content: "";
   position: absolute; inset: 0;
   border-radius: inherit;
-  background: linear-gradient(180deg, rgba(255,255,255,0.32) 0%, transparent 48%);
+  background: linear-gradient(160deg, rgba(255,255,255,0.45) 0%, transparent 42%, transparent 60%, rgba(0,0,0,0.08) 100%);
   pointer-events: none;
 }
 .fab:active {
-  transform: scale(0.86);
-  box-shadow:
-    0 4px 14px var(--accent-glow),
-    0 2px 6px color-mix(in srgb, var(--accent) 20%, transparent);
+  transform: scale(0.96);
+  transition: transform 0.1s ease-out;
 }
 .fab-label {
   position: absolute;
@@ -1262,7 +1368,7 @@ html.theme-dark .fab-secondary {
 }
 /* content bottom padding for floating dock */
 .scroll {
-  padding-bottom: calc(88px + var(--safe-b)) !important;
+  padding-bottom: calc(108px + var(--safe-b)) !important;
 }
 
 
@@ -1272,10 +1378,10 @@ html.theme-dark .fab-secondary {
 .period-chip {
   flex-shrink: 0; height: 30px; padding: 0 12px; border-radius: var(--r-pill);
   border: none; background: var(--fill); color: var(--label); font-size: 13px; font-weight: 500;
-  cursor: pointer; transition: all 0.22s var(--spring);
+  cursor: pointer; transition: transform 0.22s var(--spring), background 0.22s var(--spring), color 0.22s var(--spring), opacity 0.22s var(--spring);
 }
 .period-chip.active { background: var(--label); color: var(--bg); }
-.period-chip:active { transform: scale(0.94); }
+.period-chip:active { transform: scale(0.97); transition: transform 0.1s ease-out; }
 
 /* category bars */
 .bar-row { display: flex; align-items: center; gap: 10px; padding: 10px 16px; position: relative; }
@@ -1292,9 +1398,18 @@ html.theme-dark .fab-secondary {
   animation: fadeUp 0.5s 0.08s var(--spring) both;
 }
 .mini-stat {
-  flex: 1; background: rgba(255,255,255,0.72); backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px); border-radius: var(--r-lg); padding: 12px 14px;
-  border: 0.5px solid rgba(255,255,255,0.55);
+  flex: 1; background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-radius: var(--r-lg); padding: 12px 14px;
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-inset);
+  position: relative; overflow: hidden;
+}
+.mini-stat::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(160deg, var(--glass-highlight) 0%, transparent 50%);
+  opacity: 0.7;
 }
 html.theme-dark .mini-stat { background: rgba(44,44,46,0.65); border-color: rgba(255,255,255,0.08); }
 @media (prefers-color-scheme: dark) {
@@ -1305,8 +1420,11 @@ html.theme-dark .mini-stat { background: rgba(44,44,46,0.65); border-color: rgba
 
 .toast-action {
   margin-left: 12px; color: #64d2ff; font-weight: 600; border: none; background: none;
-  font-size: 15px; cursor: pointer;
+  font-size: 15px; cursor: pointer; pointer-events: auto !important;
+  padding: 4px 6px; min-height: 28px; display: inline-flex; align-items: center;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
+.toast-action:active { opacity: 0.65; }
 
 /* Pages */
 .page {
@@ -1314,10 +1432,10 @@ html.theme-dark .mini-stat { background: rgba(44,44,46,0.65); border-color: rgba
   will-change: transform, opacity;
 }
 .page.active { display: block; }
-.page.enter-right { animation: pageInRight 0.36s var(--spring) both; }
-.page.enter-left { animation: pageInLeft 0.36s var(--spring) both; }
-.page.leave-left { display: block; animation: pageOutLeft 0.28s var(--spring) both; pointer-events: none; }
-.page.leave-right { display: block; animation: pageOutRight 0.28s var(--spring) both; pointer-events: none; }
+.page.enter-right { animation: pageInRight 0.38s var(--spring-dock) both; }
+.page.enter-left { animation: pageInLeft 0.38s var(--spring-dock) both; }
+.page.leave-left { display: block; animation: pageOutLeft 0.3s var(--spring-dock) both; pointer-events: none; }
+.page.leave-right { display: block; animation: pageOutRight 0.3s var(--spring-dock) both; pointer-events: none; }
 
 /* Settings */
 .settings-page { min-height: 100vh; }
@@ -1376,9 +1494,11 @@ html.theme-dark .mini-stat { background: rgba(44,44,46,0.65); border-color: rgba
   padding: 0 4px 6px;
 }
 .set-group {
-  background: rgba(255,255,255,0.78);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-inset);
   border-radius: var(--r-md); overflow: hidden;
   border: 0.5px solid rgba(255,255,255,0.55);
   box-shadow: 0 4px 20px rgba(0,0,0,0.04);
@@ -1491,7 +1611,7 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
   height: 34px; padding: 0 14px; border-radius: var(--r-pill); border: 1.5px solid var(--sep);
   background: var(--card); font-size: 15px; color: var(--label); cursor: pointer;
   display: inline-flex; align-items: center;
-  transition: all 0.25s var(--spring), transform 0.2s var(--spring-bounce);
+  transition: transform 0.25s var(--spring), transform 0.2s var(--spring-bounce), background 0.25s var(--spring), transform 0.2s var(--spring-bounce), color 0.25s var(--spring), transform 0.2s var(--spring-bounce), opacity 0.25s var(--spring), transform 0.2s var(--spring-bounce);
 }
 .opt-chip.active {
   border-color: var(--blue);
@@ -1499,7 +1619,7 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
   color: var(--blue); font-weight: 600;
   animation: chipPop 0.3s var(--spring-bounce);
 }
-.opt-chip:active { transform: scale(0.95); }
+.opt-chip:active { transform: scale(0.97); transition: transform 0.1s ease-out; }
 
 /* Sheet */
 .sheet-mask {
@@ -1509,11 +1629,11 @@ html.theme-dark .guide-body pre { background: rgba(255,255,255,0.08); }
 .sheet-mask.show { opacity: 1; pointer-events: auto; }
 .sheet {
   position: fixed; left: 0; right: 0; bottom: 0; max-height: 92vh;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: saturate(180%) blur(40px);
-  -webkit-backdrop-filter: saturate(180%) blur(40px);
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: saturate(220%) blur(48px) brightness(1.06);
+  -webkit-backdrop-filter: saturate(220%) blur(48px) brightness(1.06);
   border-radius: var(--r-2xl) var(--r-2xl) 0 0; z-index: 201;
-  transform: translateY(100%); transition: transform 0.38s var(--spring);
+  transform: translateY(100%); transition: transform 0.36s var(--spring), opacity 0.28s ease-out;
   display: flex; flex-direction: column; overflow: hidden;
   border-top: 0.5px solid rgba(255,255,255,0.4);
   box-shadow: 0 -8px 40px rgba(0,0,0,0.12);
@@ -1553,11 +1673,13 @@ body.sheet-open .dock-wrap { pointer-events: none; }
 
 .type-picker { display: flex; gap: 10px; margin-bottom: 18px; }
 .type-option {
-  flex: 1; height: 50px; border-radius: var(--r-lg); border: none; background: var(--card);
+  flex: 1; height: 50px; border-radius: var(--r-lg); border: 0.5px solid var(--glass-border);
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   font-size: 17px; font-weight: 600; color: var(--label2); cursor: pointer;
-  display: flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.25s var(--spring);
+  display: flex; align-items: center; justify-content: center; gap: 6px; transition: transform 0.25s var(--spring), background 0.25s var(--spring), color 0.25s var(--spring), opacity 0.25s var(--spring);
 }
-.type-option:active { transform: scale(0.96); }
+.type-option:active { transform: scale(0.97); transition: transform 0.1s ease-out; }
 .type-option.income.active {
   background: color-mix(in srgb, var(--green) 16%, var(--card)); color: var(--green);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 40%, transparent);
@@ -1566,7 +1688,14 @@ body.sheet-open .dock-wrap { pointer-events: none; }
   background: color-mix(in srgb, var(--red) 16%, var(--card)); color: var(--red);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 40%, transparent);
 }
-.form-section { background: var(--card); border-radius: var(--r-lg); overflow: hidden; margin-bottom: 16px; }
+.form-section {
+  background: var(--glass-bg-strong);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border-radius: var(--r-lg); overflow: hidden; margin-bottom: 16px;
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-inset);
+}
 .form-row { display: flex; align-items: center; min-height: 48px; padding: 0 16px; position: relative; }
 .form-row + .form-row::before {
   content: ""; position: absolute; left: 16px; right: 0; top: 0; height: 0.5px; background: var(--sep);
@@ -1614,11 +1743,11 @@ body.sheet-open .dock-wrap { pointer-events: none; }
   padding: 12px 20px; border-radius: var(--r-md); font-size: 15px; font-weight: 500; z-index: 300;
   opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.3s var(--spring);
   max-width: 80%; text-align: center;
-  backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: saturate(200%) blur(36px) brightness(1.08); -webkit-backdrop-filter: saturate(200%) blur(36px) brightness(1.08);
   border: 0.5px solid rgba(255,255,255,0.12);
   box-shadow: 0 8px 28px rgba(0,0,0,0.2);
 }
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.show { opacity: 1; pointer-events: auto !important; transform: translateX(-50%) translateY(0); z-index: 700 !important; }
 
 .alert-mask {
   position: fixed; inset: 0; background: rgba(0,0,0,0.35); z-index: 400;
@@ -1647,11 +1776,2984 @@ body.sheet-open .dock-wrap { pointer-events: none; }
 .alert-btn.default { font-weight: 600; }
 .loading { text-align: center; padding: 40px; color: var(--label2); font-size: 15px; }
 
+
+
+.home-grid { display: block; }
+.home-side-stats, .home-side-list { min-width: 0; }
+
+/* ========== iPad / 宽屏独立布局 ========== */
+html.device-ipad body {
+  /* iPad 上背景略偏系统灰 */
+}
+@media (min-width: 768px) {
+  html.device-ipad .page > .scroll,
+  html.device-ipad .settings-page {
+    max-width: 980px;
+    margin: 0 auto;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  html.device-ipad .large-title {
+    padding: 12px 8px 18px;
+  }
+  html.device-ipad .large-title h1 {
+    font-size: 42px;
+  }
+  html.device-ipad .nav-bar {
+    max-width: 980px;
+    margin: 0 auto;
+  }
+
+  /* 首页：上排统计 + 下排列表更疏朗 */
+  html.device-ipad .hero {
+    margin: 8px 0 20px;
+    padding: 28px 28px 22px;
+    border-radius: 28px;
+  }
+  html.device-ipad .hero-balance {
+    font-size: 48px;
+  }
+  html.device-ipad .month-strip {
+    margin: 0 0 18px;
+    gap: 14px;
+  }
+  html.device-ipad .month-card {
+    padding: 16px 18px;
+    border-radius: 20px;
+  }
+  html.device-ipad .mini-stats {
+    margin: 0 0 16px;
+    gap: 12px;
+  }
+  html.device-ipad .section {
+    margin: 0 0 22px;
+  }
+  html.device-ipad .section-header {
+    padding-left: 4px;
+  }
+
+  /* 宽屏两栏：统计卡与列表区 */
+  html.device-ipad .home-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
+    gap: 20px;
+    align-items: start;
+  }
+  html.device-ipad .home-grid .home-side-stats {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    position: sticky;
+    top: 52px;
+  }
+  html.device-ipad .home-grid .home-side-list {
+    min-width: 0;
+  }
+
+  /* Dock：居中、更宽 */
+  html.device-ipad .dock-wrap {
+    justify-content: center;
+    gap: 28px;
+    padding: 0 24px calc(20px + var(--safe-b));
+  }
+  html.device-ipad .dock {
+    min-width: 280px;
+    height: 68px;
+    padding: 8px 12px;
+  }
+  html.device-ipad {
+    --dock-slot: 88px;
+    --dock-item: 52px;
+    --dock-size: 68px;
+    --fab-size: 68px;
+  }
+  html.device-ipad .dock-item {
+    font-size: 12px;
+  }
+  html.device-ipad .fab-stack {
+    gap: 12px;
+  }
+
+  /* Sheet：iPad 居中浮层，非贴底全宽 */
+  html.device-ipad .sheet {
+    left: 50%;
+    right: auto;
+    bottom: auto;
+    top: 50%;
+    width: min(520px, 92vw);
+    max-height: min(780px, 88vh);
+    border-radius: 28px;
+    transform: translate(-50%, -46%) scale(0.96);
+    opacity: 0;
+    transition: transform 0.38s var(--spring), opacity 0.28s ease;
+    box-shadow: 0 24px 80px rgba(0,0,0,0.18);
+  }
+  html.device-ipad .sheet.show {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+  html.device-ipad .sheet-mask {
+    background: rgba(0,0,0,0.28);
+  }
+  html.device-ipad .sheet-body {
+    padding: 24px 22px calc(24px + var(--safe-b));
+  }
+
+  /* 设置：居中卡片感 */
+  html.device-ipad .set-group {
+    border-radius: 20px;
+  }
+  html.device-ipad .set-section-title {
+    padding-left: 4px;
+  }
+}
+
+/* iPad 横屏 / 更大宽度：三栏统计更舒展 */
+@media (min-width: 1024px) {
+  html.device-ipad .page > .scroll,
+  html.device-ipad .settings-page {
+    max-width: 1100px;
+  }
+  html.device-ipad .home-grid {
+    grid-template-columns: 0.95fr 1.25fr;
+    gap: 28px;
+  }
+  html.device-ipad .hero-balance {
+    font-size: 52px;
+  }
+  html.device-ipad .sheet {
+    width: min(560px, 90vw);
+  }
+}
+
+/* 非 iPad 的宽屏（少见）仅限宽，不做居中 Sheet */
+@media (min-width: 768px) {
+  html.device-phone .page > .scroll {
+    max-width: 560px;
+    margin: 0 auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ===== YSBills 1.8 · BariStore-inspired iOS interface =====
+   Matte grouped surfaces, clear hierarchy and transform-only motion.
+   Avoid backdrop-filter: WKWebView otherwise repaints large regions on every frame. */
+:root {
+  --bg: #f2f2f7;
+  --card: #ffffff;
+  --label: #101116;
+  --label2: #85858d;
+  --label3: #a5a5ad;
+  --sep: #dedee4;
+  --fill: #e8e8ed;
+  --r-xs: 10px;
+  --r-sm: 13px;
+  --r-md: 17px;
+  --r-lg: 21px;
+  --r-xl: 25px;
+  --r-2xl: 28px;
+  --glass-bg: #fff;
+  --glass-bg-strong: #fff;
+  --glass-border: #e4e4e9;
+  --glass-highlight: transparent;
+  --glass-shadow: none;
+  --glass-inset: none;
+  --glass-blur: none;
+}
+html.theme-dark {
+  --bg: #0c0c10;
+  --card: #1b1b20;
+  --label: #f4f4f7;
+  --label2: #9a9aa3;
+  --label3: #777780;
+  --sep: #303037;
+  --fill: #26262d;
+  --glass-bg: #1b1b20;
+  --glass-bg-strong: #1b1b20;
+  --glass-border: #303037;
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-system {
+    --bg: #0c0c10;
+    --card: #1b1b20;
+    --label: #f4f4f7;
+    --label2: #9a9aa3;
+    --label3: #777780;
+    --sep: #303037;
+    --fill: #26262d;
+    --glass-bg: #1b1b20;
+    --glass-bg-strong: #1b1b20;
+    --glass-border: #303037;
+  }
+}
+html, body { background: var(--bg); color: var(--label); }
+.page { background: var(--bg); }
+.large-title { padding-top: calc(16px + var(--safe-t)); padding-bottom: 14px; }
+.large-title h1 {
+  font-size: 34px;
+  line-height: 1.08;
+  font-weight: 760;
+  letter-spacing: -1.05px;
+}
+.large-sub { color: var(--label2); font-size: 13px; margin-top: 5px; }
+.nav { background: var(--bg); }
+.nav.scrolled { background: var(--bg); border-bottom-color: var(--sep); }
+
+/* Matte cards: one clear surface, hairline separators, no glass layers. */
+.glass, .glass-strong, .set-group, .group, .month-card, .mini-stat,
+.hero, .sheet, .type-option, .form-section, .toast, .alert-box {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+.glass::before, .glass-strong::before { display: none !important; }
+.group, .set-group {
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--sep) 62%, transparent);
+  border-radius: 17px;
+  overflow: hidden;
+}
+.set-group { border-color: var(--sep); }
+.set-row + .set-row::before, .cell:not(.first)::before {
+  background: var(--sep);
+  height: 1px;
+}
+.section { margin-bottom: 20px; }
+.section-header, .set-section-title {
+  color: var(--label2);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: .045em;
+  padding-left: 4px;
+  padding-bottom: 7px;
+}
+.search-input { border-radius: 12px; background: var(--fill); }
+.search-input:focus { box-shadow: 0 0 0 1.5px var(--accent); }
+.segmented { border-radius: 12px; background: var(--fill); }
+.segmented button { border-radius: 9px; }
+.seg-thumb { border-radius: 9px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.chip {
+  border: 0;
+  background: var(--fill);
+  color: var(--label2);
+  height: 32px;
+  padding: 0 14px;
+  font-weight: 600;
+}
+.chip.active {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: none;
+}
+.period-chip { border-radius: 999px; }
+.cell { min-height: 64px; padding-top: 11px; padding-bottom: 11px; }
+.cell-icon { width: 42px; height: 42px; border-radius: 14px; }
+.cell-title { font-weight: 590; letter-spacing: -.2px; }
+.cell-amount { font-weight: 620; font-variant-numeric: tabular-nums; }
+.day-header { background: var(--card); padding-top: 14px; }
+.empty { padding-top: 64px; }
+
+/* Balance is the visual anchor; supporting figures stay quiet and scannable. */
+.hero {
+  background: var(--accent);
+  color: #fff;
+  border: 0;
+  border-radius: 22px;
+  padding: 22px 20px 18px;
+}
+.hero-label, .hero-col-label { color: rgba(255,255,255,.76); }
+.hero-balance { color: #fff !important; font-size: clamp(34px, 9vw, 43px); font-weight: 760; letter-spacing: -1.1px; }
+.hero-col-value { color: #fff !important; font-weight: 650; }
+.hero-col-value.green, .hero-col-value.red { color: #fff !important; }
+.month-card, .mini-stat {
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--sep) 62%, transparent);
+  border-radius: 16px;
+}
+.month-card { padding: 13px 12px; }
+.month-card-label, .mini-stat-label { color: var(--label2); }
+.month-card-value, .mini-stat-value { font-variant-numeric: tabular-nums; font-weight: 680; }
+
+/* Dock: solid, lightweight and predictable in a-Shell's WebKit. */
+.dock-wrap { padding-bottom: calc(12px + var(--safe-b)); }
+.dock {
+  background: var(--card) !important;
+  border: 1px solid var(--sep);
+  box-shadow: 0 3px 14px rgba(0,0,0,.08) !important;
+}
+html.theme-dark .dock { background: #1b1b20 !important; }
+@media (prefers-color-scheme: dark) {
+  html.theme-system .dock { background: #1b1b20 !important; }
+}
+.dock-thumb { box-shadow: none; }
+.fab {
+  box-shadow: none !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 70%, #000);
+}
+.fab-secondary { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
+/* Sheets and dialogs use solid surfaces instead of expensive translucent layers. */
+.sheet {
+  background: var(--card);
+  border: 1px solid var(--sep);
+  border-bottom: 0;
+  border-radius: 24px 24px 0 0;
+}
+.sheet-nav { background: var(--card); border-bottom-color: var(--sep); }
+.type-option, .form-section {
+  background: var(--card);
+  border: 1px solid var(--sep);
+}
+.type-option.income.active, .type-option.expend.active { box-shadow: inset 0 0 0 1px currentColor; }
+.form-row + .form-row::before { background: var(--sep); }
+.suggest span { background: var(--fill); color: var(--accent); }
+.btn-block { border-radius: 14px; box-shadow: none; }
+.toast {
+  background: #242429;
+  border: 1px solid rgba(255,255,255,.12);
+}
+.alert-box { background: var(--card); border: 1px solid var(--sep); }
+.alert-mask { background: rgba(0,0,0,.38); }
+
+/* Comfortable content width on iPad; avoid stretching phone layouts. */
+@media (min-width: 768px) {
+  html.device-ipad .page > .scroll, html.device-ipad .settings-page {
+    max-width: 1080px;
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+  html.device-ipad .large-title h1 { font-size: 40px; }
+  html.device-ipad .home-grid { gap: 24px; }
+  html.device-ipad .hero { padding: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+
+/* ===== YSBills 1.8.2 · iPhone full-screen layout refinement =====
+   The native WKWebView now occupies the whole controller view. Collapse the
+   empty pre-scroll nav row so the large title sits closer to the status bar.
+   Keep the compact title row available after scrolling. */
+@media (max-width: 767px) {
+  html.device-phone .nav:not(.scrolled) .nav-bar {
+    height: 0 !important;
+    min-height: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    overflow: hidden;
+  }
+  html.device-phone .nav:not(.scrolled) .nav-title {
+    display: none;
+  }
+  html.device-phone .nav .large-title {
+    padding: 5px 20px 12px !important;
+  }
+  html.device-phone .nav .large-title h1 {
+    font-size: 35px;
+    line-height: 1.08;
+    letter-spacing: -1px;
+  }
+  html.device-phone .large-sub {
+    margin-top: 5px;
+    font-size: 13px;
+  }
+
+  /* Make the fixed dock a distinct bottom control zone and reserve enough
+     scroll area so the final bill rows can always be brought above it. */
+  html.device-phone .scroll {
+    padding-bottom: calc(154px + var(--safe-b)) !important;
+  }
+  html.device-phone .dock-wrap {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+    padding-bottom: calc(12px + var(--safe-b)) !important;
+    align-items: flex-end;
+  }
+  html.device-phone .dock {
+    height: 60px;
+    min-width: 168px;
+    padding: 5px;
+  }
+  html.device-phone .dock-item {
+    min-width: 72px;
+    height: 50px;
+  }
+  html.device-phone .fab-stack {
+    gap: 9px;
+  }
+  html.device-phone .fab-secondary {
+    width: 46px;
+    height: 46px;
+  }
+  html.device-phone .fab {
+    width: 60px;
+    height: 60px;
+    font-size: 32px;
+  }
+
+  /* The exit control should not compete with the page title. */
+  #ysb-native-exit {
+    top: calc(env(safe-area-inset-top, 0px) + 18px);
+    right: 18px;
+    width: 34px;
+    height: 34px;
+    opacity: .88;
+  }
+}
+
+
+/* ===== YSBills 1.8.3 · BariStore-style floating dock =====
+   Fixed two-tab geometry, independently anchored action buttons, and a
+   clear empty state. Dock position follows BariStore's safe-area rule:
+   max(12px, bottom inset - 20px). */
+@media (max-width: 767px) {
+  html.device-phone .dock-wrap {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) - 20px)) !important;
+    z-index: 500 !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: flex-end !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    width: auto !important;
+    padding: 0 14px !important;
+    pointer-events: none !important;
+    box-sizing: border-box !important;
+    animation: none !important;
+  }
+
+  html.device-phone .dock {
+    position: relative !important;
+    display: flex !important;
+    flex: 0 0 174px !important;
+    width: 174px !important;
+    min-width: 174px !important;
+    max-width: 174px !important;
+    height: 64px !important;
+    padding: 6px 10px !important;
+    gap: 6px !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+    border-radius: 999px !important;
+    background: rgba(255,255,255,.88) !important;
+    border: 1px solid rgba(130,130,145,.22) !important;
+    box-shadow: 0 8px 28px rgba(20,25,45,.13), inset 0 1px 0 rgba(255,255,255,.9) !important;
+    -webkit-backdrop-filter: saturate(180%) blur(22px) !important;
+    backdrop-filter: saturate(180%) blur(22px) !important;
+    transform: translateZ(0);
+  }
+
+  html.device-phone.theme-dark .dock,
+  html.theme-dark.device-phone .dock {
+    background: rgba(35,35,40,.88) !important;
+    border-color: rgba(255,255,255,.12) !important;
+    box-shadow: 0 8px 28px rgba(0,0,0,.28) !important;
+  }
+
+  html.device-phone .dock-item {
+    position: relative !important;
+    z-index: 3 !important;
+    display: flex !important;
+    flex: 1 1 0 !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 50px !important;
+    padding: 3px 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 1px !important;
+    font-size: 11px !important;
+    line-height: 1.1 !important;
+    white-space: nowrap !important;
+    box-sizing: border-box !important;
+  }
+
+  html.device-phone .dock-thumb {
+    position: absolute !important;
+    z-index: 1 !important;
+    top: 6px !important;
+    left: 10px !important;
+    width: calc((100% - 26px) / 2) !important;
+    height: 50px !important;
+    border-radius: 999px !important;
+    background: rgba(0,122,255,.14) !important;
+    box-shadow: inset 0 0 0 1px rgba(0,122,255,.08) !important;
+    pointer-events: none !important;
+    transition: transform .36s cubic-bezier(.22,1,.36,1), width .2s ease !important;
+  }
+
+  html.device-phone .dock-item.active {
+    color: var(--accent) !important;
+    font-weight: 650 !important;
+  }
+  html.device-phone .dock-item .dock-glyph,
+  html.device-phone .dock-item .dock-glyph svg {
+    width: 23px !important;
+    height: 23px !important;
+  }
+
+  /* Actions are anchored independently from the tab bar, so they can never
+     stretch the dock or become a mysterious third pill. */
+  html.device-phone .fab-stack {
+    position: relative !important;
+    flex: 0 0 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 9px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    pointer-events: auto !important;
+    animation: none !important;
+  }
+  html.device-phone .fab-secondary {
+    display: flex !important;
+    flex: 0 0 44px !important;
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    border-radius: 50% !important;
+    background: rgba(255,255,255,.94) !important;
+    border: 1px solid rgba(130,130,145,.18) !important;
+    box-shadow: 0 4px 16px rgba(20,25,45,.10) !important;
+  }
+  html.device-phone .fab {
+    display: flex !important;
+    flex: 0 0 64px !important;
+    width: 64px !important;
+    height: 64px !important;
+    min-width: 64px !important;
+    border-radius: 50% !important;
+    font-size: 34px !important;
+    box-shadow: 0 5px 18px rgba(0,122,255,.24) !important;
+  }
+
+  /* The dash in the screenshot is actually the empty-state icon ("–"),
+     not a third Dock item. Remove the tile on phones and keep the message
+     visually separate from the floating controls. */
+  html.device-phone .empty {
+    padding: 28px 24px 190px !important;
+    margin-top: 4px !important;
+  }
+  html.device-phone .empty-icon {
+    display: none !important;
+  }
+  html.device-phone .empty-title {
+    margin-top: 10px !important;
+    font-size: 17px !important;
+  }
+  html.device-phone .empty-desc {
+    margin-top: 5px !important;
+  }
+
+  /* Keep the last bill / empty state scrollable above the fixed Dock. */
+  html.device-phone #scroll {
+    padding-bottom: calc(220px + env(safe-area-inset-bottom, 0px)) !important;
+    scroll-padding-bottom: calc(220px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+
+/* ==========================================================================
+   YSBills 1.8.4 · iOS 27 Liquid Glass Design System
+   - Control layer (Dock, FAB, Scrolled Nav, Sheet Chrome, Toast, Exit Btn):
+     Refined Liquid Glass with controllable frost/tint slider (--glass-level),
+     brighter inner top specular highlight, and subtle darker rim edge.
+   - Content layer (Bill lists, grouped cards, mini-stats, month strip):
+     Clean matte grouped surfaces for maximum financial-data legibility and
+     smooth scrolling performance in a-Shell WKWebView.
+   ========================================================================== */
+:root {
+  --lg-alpha: 0.72;
+  --lg-alpha-strong: 0.84;
+  --lg-blur: 24px;
+  --lg-sat: 190%;
+  --lg-spec: 0.90;
+  --lg-edge: rgba(15, 23, 42, 0.11);
+  --lg-edge-inner: rgba(15, 23, 42, 0.06);
+  --lg-shadow: 0 10px 30px rgba(15, 23, 42, 0.11), 0 2px 8px rgba(15, 23, 42, 0.05);
+  --lg-bg-rgb: 255, 255, 255;
+  --lg-tint-bg: color-mix(in srgb, var(--accent) 14%, transparent);
+  --lg-tint-edge: color-mix(in srgb, var(--accent) 20%, transparent);
+
+  /* Refined iOS 27 concentric radii */
+  --r-xs: 11px;
+  --r-sm: 14px;
+  --r-md: 18px;
+  --r-lg: 22px;
+  --r-xl: 26px;
+  --r-2xl: 32px;
+  --r-pill: 999px;
+
+  /* Light canvas & crisp grouped surfaces */
+  --bg: #f3f4f8;
+  --card: #ffffff;
+  --label: #0f1117;
+  --label2: rgba(45, 48, 60, 0.62);
+  --label3: rgba(45, 48, 60, 0.34);
+  --sep: rgba(15, 23, 42, 0.09);
+  --fill: rgba(120, 124, 140, 0.13);
+}
+
+html.theme-dark, html.theme-dark:root {
+  --lg-bg-rgb: 36, 38, 46;
+  --lg-spec: 0.22;
+  --lg-edge: rgba(255, 255, 255, 0.16);
+  --lg-edge-inner: rgba(0, 0, 0, 0.35);
+  --lg-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.26);
+  --lg-tint-bg: color-mix(in srgb, var(--accent) 26%, transparent);
+  --lg-tint-edge: color-mix(in srgb, var(--accent) 34%, transparent);
+
+  --bg: #08090d;
+  --card: #16181f;
+  --label: #f5f6fa;
+  --label2: rgba(235, 237, 245, 0.62);
+  --label3: rgba(235, 237, 245, 0.34);
+  --sep: rgba(255, 255, 255, 0.09);
+  --fill: rgba(120, 124, 140, 0.24);
+}
+
+@media (prefers-color-scheme: dark) {
+  html.theme-system, html.theme-system:root {
+    --lg-bg-rgb: 36, 38, 46;
+    --lg-spec: 0.22;
+    --lg-edge: rgba(255, 255, 255, 0.16);
+    --lg-edge-inner: rgba(0, 0, 0, 0.35);
+    --lg-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.26);
+    --lg-tint-bg: color-mix(in srgb, var(--accent) 26%, transparent);
+    --lg-tint-edge: color-mix(in srgb, var(--accent) 34%, transparent);
+
+    --bg: #08090d;
+    --card: #16181f;
+    --label: #f5f6fa;
+    --label2: rgba(235, 237, 245, 0.62);
+    --label3: rgba(235, 237, 245, 0.34);
+    --sep: rgba(255, 255, 255, 0.09);
+    --fill: rgba(120, 124, 140, 0.24);
+  }
+}
+
+/* Uniform iOS 27 scroll-edge navigation bar */
+.nav {
+  background: var(--bg);
+  border-bottom: 0.5px solid transparent;
+  transition: background 0.22s var(--ease-out), border-color 0.22s var(--ease-out);
+}
+.nav.scrolled {
+  background: rgba(var(--lg-bg-rgb), var(--lg-alpha-strong)) !important;
+  -webkit-backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  border-bottom: 0.5px solid var(--lg-edge) !important;
+}
+.nav-title {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.28px;
+}
+.large-title h1 {
+  font-weight: 760;
+  letter-spacing: -0.9px;
+}
+
+/* iOS 27 Hero Balance Card — luminous accent surface with soft specular rim */
+.hero {
+  background:
+    radial-gradient(120% 90% at 88% -10%, rgba(255, 255, 255, 0.28) 0%, transparent 55%),
+    radial-gradient(80% 70% at 10% 110%, rgba(0, 0, 0, 0.14) 0%, transparent 60%),
+    linear-gradient(155deg, color-mix(in srgb, var(--accent-light) 38%, var(--accent)) 0%, var(--accent) 52%, color-mix(in srgb, var(--accent) 84%, #0b1020) 100%) !important;
+  border-radius: var(--r-xl) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.26) !important;
+  box-shadow:
+    0 12px 32px color-mix(in srgb, var(--accent) 26%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12) !important;
+  padding: 24px 20px 18px !important;
+  position: relative;
+  overflow: hidden;
+}
+.hero::before {
+  display: block !important;
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(165deg, rgba(255,255,255,0.22) 0%, transparent 38%);
+  opacity: 0.85;
+}
+.hero::after {
+  display: none !important;
+}
+.hero-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.82) !important;
+  letter-spacing: 0.01em;
+}
+.hero-balance {
+  color: #ffffff !important;
+  font-weight: 760;
+  letter-spacing: -1.1px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.10);
+}
+.hero-row {
+  border-top: 0.5px solid rgba(255, 255, 255, 0.24) !important;
+}
+.hero-col + .hero-col {
+  border-left: 0.5px solid rgba(255, 255, 255, 0.24) !important;
+}
+.hero-col-label {
+  color: rgba(255, 255, 255, 0.78) !important;
+}
+.hero-col-value {
+  color: #ffffff !important;
+  font-weight: 660;
+}
+
+/* Content Layer: Crisp matte grouped surfaces (no heavy stacked blur) */
+.month-card, .mini-stat {
+  background: var(--card) !important;
+  border: 0.5px solid var(--sep) !important;
+  border-radius: var(--r-lg) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+}
+.group, .set-group {
+  background: var(--card) !important;
+  border: 0.5px solid var(--sep) !important;
+  border-radius: var(--r-lg) !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03) !important;
+}
+.cell:not(.first)::before,
+.set-row + .set-row::before {
+  height: 0.5px !important;
+  background: var(--sep) !important;
+}
+.cell-icon {
+  border-radius: 13px !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.28);
+}
+.cell-delete {
+  width: 28px;
+  height: 28px;
+  background: var(--fill);
+  color: var(--red);
+}
+.set-icon {
+  border-radius: 10px !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.28);
+}
+
+/* Search, segmented control, chips — clean rounded iOS 27 controls */
+.search-input {
+  height: 40px !important;
+  border-radius: var(--r-pill) !important;
+  background: var(--fill) !important;
+  border: 0.5px solid transparent;
+  padding: 0 14px 0 36px !important;
+}
+.search-input:focus {
+  background: var(--card) !important;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px var(--lg-tint-bg) !important;
+}
+.segmented {
+  border-radius: var(--r-pill) !important;
+  padding: 3px !important;
+  background: var(--fill) !important;
+}
+.segmented button {
+  border-radius: var(--r-pill) !important;
+  font-weight: 560;
+}
+.seg-thumb {
+  border-radius: var(--r-pill) !important;
+  background: var(--card) !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.10), inset 0 0.5px 0 rgba(255,255,255,0.6) !important;
+}
+.period-chip, .chip, .opt-chip {
+  border-radius: var(--r-pill) !important;
+}
+
+/* Refined iOS 27 Toggle Switch */
+.switch-slider {
+  background: var(--fill) !important;
+  border: 0.5px solid var(--sep);
+}
+.switch input:checked + .switch-slider {
+  background: var(--green) !important;
+  border-color: transparent;
+}
+.switch-slider::before {
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18), 0 0.5px 1px rgba(0, 0, 0, 0.08) !important;
+}
+
+/* ==========================================================================
+   Floating Control Layer — iOS 27 Liquid Glass Dock & Action Buttons
+   ========================================================================== */
+.dock {
+  background: rgba(var(--lg-bg-rgb), var(--lg-alpha)) !important;
+  border: 0.5px solid var(--lg-edge) !important;
+  border-radius: var(--r-pill) !important;
+  box-shadow:
+    var(--lg-shadow),
+    inset 0 1px 0.5px rgba(255, 255, 255, var(--lg-spec)),
+    inset 0 -0.5px 0 var(--lg-edge-inner) !important;
+  -webkit-backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+}
+.dock-thumb {
+  background: var(--lg-tint-bg) !important;
+  box-shadow:
+    inset 0 0 0 0.5px var(--lg-tint-edge),
+    inset 0 1px 0 rgba(255, 255, 255, calc(var(--lg-spec) * 0.45)) !important;
+}
+.dock-item {
+  border-radius: var(--r-pill) !important;
+}
+.dock-item.active {
+  color: var(--accent) !important;
+}
+.dock-item .dock-glyph svg {
+  stroke-width: 1.95;
+}
+
+.fab-secondary {
+  background: rgba(var(--lg-bg-rgb), var(--lg-alpha)) !important;
+  border: 0.5px solid var(--lg-edge) !important;
+  color: var(--accent) !important;
+  box-shadow:
+    var(--lg-shadow),
+    inset 0 1px 0.5px rgba(255, 255, 255, var(--lg-spec)),
+    inset 0 -0.5px 0 var(--lg-edge-inner) !important;
+  -webkit-backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+}
+.fab {
+  background:
+    radial-gradient(90% 90% at 30% 15%, rgba(255, 255, 255, 0.36) 0%, transparent 55%),
+    linear-gradient(160deg, var(--accent-light) 0%, var(--accent-mid) 44%, var(--accent) 100%) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.38) !important;
+  box-shadow:
+    0 10px 26px color-mix(in srgb, var(--accent) 34%, transparent),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.55),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14) !important;
+}
+
+/* Sheets — iOS 27 rounded modal with crisp Liquid Glass header */
+.sheet {
+  background: var(--bg) !important;
+  border: 0.5px solid var(--lg-edge) !important;
+  border-bottom: 0 !important;
+  border-radius: var(--r-2xl) var(--r-2xl) 0 0 !important;
+  box-shadow: 0 -12px 44px rgba(0, 0, 0, 0.16) !important;
+}
+.sheet-nav {
+  background: rgba(var(--lg-bg-rgb), var(--lg-alpha-strong)) !important;
+  -webkit-backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  border-bottom: 0.5px solid var(--sep) !important;
+}
+.sheet-nav .nav-btn.cancel {
+  background: var(--fill) !important;
+  border: 0.5px solid var(--sep) !important;
+}
+.sheet-nav .nav-btn.done {
+  box-shadow: 0 3px 12px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.32) !important;
+}
+.type-option, .form-section {
+  background: var(--card) !important;
+  border: 0.5px solid var(--sep) !important;
+  border-radius: var(--r-lg) !important;
+}
+.btn-block {
+  border-radius: var(--r-pill) !important;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 24%, transparent), inset 0 1px 0 rgba(255,255,255,0.28) !important;
+}
+
+/* Toast & Alert */
+.toast {
+  background: rgba(24, 26, 34, var(--lg-alpha-strong)) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: var(--r-pill) !important;
+  -webkit-backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255,255,255,0.16) !important;
+}
+.alert-box {
+  background: rgba(var(--lg-bg-rgb), 0.92) !important;
+  border: 0.5px solid var(--lg-edge) !important;
+  border-radius: var(--r-xl) !important;
+  -webkit-backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255,255,255,var(--lg-spec)) !important;
+}
+
+/* iOS 27 Liquid Glass Slider in Settings > Appearance */
+.glass-slider-wrap {
+  width: 100%;
+  padding: 2px 0 6px;
+}
+.glass-slider-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--label2);
+  margin-bottom: 10px;
+}
+.glass-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 18%, var(--fill)) 0%, var(--accent) 100%);
+  outline: none;
+  cursor: pointer;
+}
+.glass-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 22px;
+  border-radius: var(--r-pill);
+  background: #ffffff;
+  border: 0.5px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 #ffffff;
+  cursor: pointer;
+  transition: transform 0.15s var(--spring);
+}
+.glass-slider::-webkit-slider-thumb:active {
+  transform: scale(1.08);
+}
+.glass-preview-bar {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-pill);
+  background: rgba(var(--lg-bg-rgb), var(--lg-alpha));
+  border: 0.5px solid var(--lg-edge);
+  box-shadow:
+    0 4px 16px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0.5px rgba(255, 255, 255, var(--lg-spec)),
+    inset 0 -0.5px 0 var(--lg-edge-inner);
+  -webkit-backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur));
+  backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--label);
+}
+.glass-preview-pill {
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--lg-tint-bg);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+/* Native exit button matches iOS 27 Liquid Glass */
+#ysb-native-exit {
+  background: rgba(var(--lg-bg-rgb), var(--lg-alpha)) !important;
+  border: 0.5px solid var(--lg-edge) !important;
+  box-shadow:
+    0 4px 14px rgba(15, 23, 42, 0.10),
+    inset 0 1px 0.5px rgba(255, 255, 255, var(--lg-spec)) !important;
+  -webkit-backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+}
+
+/* Accessibility: Reduce Transparency override (separate from slider per iOS 27 HIG) */
+@media (prefers-reduced-transparency: reduce) {
+  .dock, .fab-secondary, .nav.scrolled, .sheet-nav, .toast, .alert-box,
+  .glass-preview-bar, #ysb-native-exit {
+    background: var(--card) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-color: var(--sep) !important;
+  }
+  .toast {
+    background: #1f222a !important;
+  }
+}
+
+/* Phone-specific Dock geometry matched to iOS 27 Photos app */
+@media (max-width: 767px) {
+  html.device-phone .dock-wrap {
+    bottom: max(22px, calc(env(safe-area-inset-bottom, 0px) - 10px)) !important;
+    padding: 0 20px !important;
+    gap: 16px !important;
+    align-items: flex-end !important;
+    justify-content: space-between !important;
+  }
+  html.device-phone .dock {
+    flex: 0 0 clamp(202px, 53vw, 232px) !important;
+    width: clamp(202px, 53vw, 232px) !important;
+    min-width: clamp(202px, 53vw, 232px) !important;
+    max-width: clamp(202px, 53vw, 232px) !important;
+    height: 62px !important;
+    padding: 4px !important;
+    gap: 0 !important;
+    background: rgba(var(--lg-bg-rgb), var(--lg-alpha)) !important;
+    border: 0.5px solid var(--lg-edge) !important;
+    box-shadow:
+      var(--lg-shadow),
+      inset 0 1px 0.5px rgba(255, 255, 255, var(--lg-spec)),
+      inset 0 -0.5px 0 var(--lg-edge-inner) !important;
+    -webkit-backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+    backdrop-filter: saturate(var(--lg-sat)) blur(var(--lg-blur)) !important;
+  }
+  html.device-phone.theme-dark .dock,
+  html.theme-dark.device-phone .dock {
+    background: rgba(var(--lg-bg-rgb), var(--lg-alpha)) !important;
+    border-color: var(--lg-edge) !important;
+  }
+  html.device-phone .dock-item {
+    height: 54px !important;
+    padding: 2px 0 !important;
+    gap: 2px !important;
+    font-size: 10.5px !important;
+    font-weight: 600 !important;
+  }
+  html.device-phone .dock-item .dock-glyph,
+  html.device-phone .dock-item .dock-glyph svg {
+    width: 24px !important;
+    height: 24px !important;
+  }
+  html.device-phone .dock-thumb {
+    top: 4px !important;
+    left: 4px !important;
+    width: calc((100% - 8px) / 2) !important;
+    height: 54px !important;
+    background: rgba(120, 124, 140, 0.13) !important;
+    box-shadow:
+      inset 0 0 0 0.5px rgba(15, 23, 42, 0.04),
+      inset 0 1px 0 rgba(255, 255, 255, calc(var(--lg-spec) * 0.45)) !important;
+  }
+  html.device-phone.theme-dark .dock-thumb,
+  html.theme-dark.device-phone .dock-thumb {
+    background: rgba(255, 255, 255, 0.16) !important;
+    box-shadow:
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.10),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+  }
+  html.device-phone .fab-stack {
+    gap: 12px !important;
+  }
+  html.device-phone .fab-secondary {
+    flex: 0 0 42px !important;
+    width: 42px !important;
+    height: 42px !important;
+    min-width: 42px !important;
+    background: rgba(var(--lg-bg-rgb), var(--lg-alpha)) !important;
+    border: 0.5px solid var(--lg-edge) !important;
+    box-shadow:
+      var(--lg-shadow),
+      inset 0 1px 0.5px rgba(255, 255, 255, var(--lg-spec)) !important;
+  }
+  html.device-phone .fab {
+    flex: 0 0 62px !important;
+    width: 62px !important;
+    height: 62px !important;
+    min-width: 62px !important;
+    font-size: 32px !important;
+    box-shadow:
+      0 8px 24px color-mix(in srgb, var(--accent) 32%, transparent),
+      inset 0 1px 0.5px rgba(255, 255, 255, 0.55) !important;
+  }
+  html.device-phone #scroll {
+    padding-bottom: calc(236px + env(safe-area-inset-bottom, 0px)) !important;
+    scroll-padding-bottom: calc(236px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+@media (max-width: 767px) and (prefers-color-scheme: dark) {
+  html.device-phone.theme-system .dock-thumb {
+    background: rgba(255, 255, 255, 0.16) !important;
+    box-shadow:
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.10),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+  }
+}
+
+
+/* When a modal sheet is open: hide native exit button & floating dock so
+   neither overlaps the sheet's "完成" button or bottom "保存记录" button. */
+body.sheet-open #ysb-native-exit {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: scale(0.84) !important;
+}
+body.sheet-open .dock-wrap {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(18px) !important;
+  transition: opacity 0.18s ease, transform 0.24s var(--spring-dock) !important;
+}
+.sheet {
+  max-height: calc(100vh - env(safe-area-inset-top, 0px) - 52px) !important;
+  z-index: 600 !important;
+}
+.sheet-mask {
+  z-index: 599 !important;
+}
+
+/* iPad centered sheet radius */
+@media (min-width: 768px) {
+  html.device-ipad .sheet {
+    border-radius: var(--r-xl) !important;
+    border: 0.5px solid var(--lg-edge) !important;
+  }
+}
+
+
+/* ==========================================================================
+   YSBills · Silky-Smooth iOS 27 Motion System
+   GPU-composited transform + opacity only, interruptible spring curves,
+   liquid capsule thumb glide, and modal depth scaling.
+   ========================================================================== */
+:root {
+  --ios-spring: cubic-bezier(0.19, 1, 0.22, 1);
+  --ios-spring-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ios-spring-pop: cubic-bezier(0.34, 1.42, 0.56, 1);
+  --ios-sheet-curve: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Smooth page background depth when a modal sheet opens (classic iOS depth) */
+.page {
+  transform-origin: center top;
+  transition:
+    transform 0.48s var(--ios-sheet-curve),
+    border-radius 0.48s var(--ios-sheet-curve),
+    filter 0.36s var(--ios-spring-soft);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+body.sheet-open .page.active {
+  transform: scale(0.955) translate3d(0, 6px, 0);
+  border-radius: 26px;
+  overflow: hidden;
+}
+
+/* Silky directional page transitions (Home <-> Settings) */
+@keyframes pageInRight {
+  from { opacity: 0; transform: translate3d(28px, 0, 0) scale(0.985); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes pageInLeft {
+  from { opacity: 0; transform: translate3d(-28px, 0, 0) scale(0.985); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes pageOutLeft {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to   { opacity: 0; transform: translate3d(-20px, 0, 0) scale(0.985); }
+}
+@keyframes pageOutRight {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to   { opacity: 0; transform: translate3d(20px, 0, 0) scale(0.985); }
+}
+.page.enter-right { animation: pageInRight 0.42s var(--ios-spring) both !important; }
+.page.enter-left  { animation: pageInLeft  0.42s var(--ios-spring) both !important; }
+.page.leave-left  { animation: pageOutLeft 0.24s var(--ios-spring-soft) both !important; }
+.page.leave-right { animation: pageOutRight 0.24s var(--ios-spring-soft) both !important; }
+
+/* Settings subpage bidirectional push/pop motion */
+@keyframes setPushIn {
+  from { opacity: 0; transform: translate3d(26px, 0, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes setPopIn {
+  from { opacity: 0; transform: translate3d(-26px, 0, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.set-subpage.active {
+  animation: setPushIn 0.36s var(--ios-spring) both !important;
+}
+.set-subpage.active.pop-back {
+  animation: setPopIn 0.36s var(--ios-spring) both !important;
+}
+
+/* Smooth Dock glide & liquid capsule thumb */
+.dock-wrap {
+  transition:
+    opacity 0.26s var(--ios-spring-soft),
+    transform 0.42s var(--ios-spring) !important;
+  will-change: transform, opacity;
+}
+.dock-thumb {
+  transition:
+    transform 0.46s var(--ios-spring),
+    width 0.36s var(--ios-spring) !important;
+  will-change: transform, width;
+}
+.dock-item {
+  transition:
+    color 0.28s var(--ios-spring-soft),
+    transform 0.26s var(--ios-spring-pop) !important;
+}
+.dock-item:active {
+  transform: scale(0.92) translateZ(0) !important;
+  transition: transform 0.09s ease-out !important;
+}
+.dock-item .dock-glyph {
+  transition: transform 0.38s var(--ios-spring-pop) !important;
+}
+.dock-item.active .dock-glyph {
+  transform: scale(1.1) translate3d(0, -1px, 0) !important;
+}
+
+/* FAB tactile spring press */
+.fab, .fab-secondary {
+  transition:
+    transform 0.32s var(--ios-spring-pop),
+    opacity 0.22s ease !important;
+  will-change: transform;
+}
+.fab:active {
+  transform: scale(0.89) translateZ(0) !important;
+  transition: transform 0.09s ease-out !important;
+}
+.fab-secondary:active {
+  transform: scale(0.89) translateZ(0) !important;
+  transition: transform 0.09s ease-out !important;
+}
+
+/* Silky Modal Sheet open/close with staggered inner reveal */
+.sheet-mask {
+  transition: opacity 0.34s var(--ios-spring-soft) !important;
+  will-change: opacity;
+}
+.sheet {
+  transition:
+    transform 0.48s var(--ios-sheet-curve),
+    opacity 0.28s var(--ios-spring-soft) !important;
+  will-change: transform, opacity;
+}
+.sheet .sheet-body > * {
+  transition: opacity 0.34s var(--ios-spring-soft), transform 0.4s var(--ios-spring);
+}
+.sheet:not(.show) .sheet-body > * {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0);
+}
+.sheet.show .sheet-body > *:nth-child(1) { transition-delay: 0.04s; }
+.sheet.show .sheet-body > *:nth-child(2) { transition-delay: 0.08s; }
+.sheet.show .sheet-body > *:nth-child(3) { transition-delay: 0.12s; }
+.sheet.show .sheet-body > *:nth-child(4) { transition-delay: 0.16s; }
+
+/* Segmented thumb, chips, cards, list rows — responsive spring feedback */
+.seg-thumb {
+  transition: transform 0.38s var(--ios-spring) !important;
+  will-change: transform;
+}
+.chip, .period-chip, .opt-chip, .type-option, .btn-block, .month-card, .mini-stat {
+  transition:
+    transform 0.26s var(--ios-spring-pop),
+    background-color 0.22s var(--ios-spring-soft),
+    color 0.22s var(--ios-spring-soft),
+    opacity 0.2s ease !important;
+}
+.chip:active, .period-chip:active, .opt-chip:active, .type-option:active, .btn-block:active {
+  transform: scale(0.94) !important;
+  transition: transform 0.08s ease-out !important;
+}
+.cell {
+  transition:
+    background-color 0.16s ease,
+    transform 0.24s var(--ios-spring-soft) !important;
+}
+.cell:active {
+  transform: scale(0.988) !important;
+  transition: transform 0.08s ease-out !important;
+}
+.set-row {
+  transition:
+    background-color 0.16s ease,
+    transform 0.24s var(--ios-spring-soft) !important;
+}
+.set-row:active {
+  transform: scale(0.986) !important;
+  transition: transform 0.08s ease-out !important;
+}
+
+/* Smooth switch thumb glide */
+.switch-slider {
+  transition: background-color 0.26s var(--ios-spring-soft) !important;
+}
+.switch-slider::before {
+  transition: transform 0.32s var(--ios-spring-pop) !important;
+}
+
+/* Smooth hero & cards entrance */
+@keyframes fadeUp {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes scaleIn {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.96); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.hero {
+  animation: scaleIn 0.52s var(--ios-spring) both !important;
+  will-change: transform, opacity;
+}
+.month-strip {
+  animation: fadeUp 0.48s 0.05s var(--ios-spring) both !important;
+}
+.mini-stats {
+  animation: fadeUp 0.48s 0.09s var(--ios-spring) both !important;
+}
+.section {
+  animation: fadeUp 0.48s 0.12s var(--ios-spring) both !important;
+}
+
+/* Smooth Alert & Toast */
+.toast {
+  transition:
+    opacity 0.26s var(--ios-spring-soft),
+    transform 0.38s var(--ios-spring-pop) !important;
+  will-change: transform, opacity;
+}
+.alert-box {
+  transition:
+    transform 0.34s var(--ios-spring-pop),
+    opacity 0.22s var(--ios-spring-soft) !important;
+  will-change: transform, opacity;
+}
+
+/* Native exit button smooth fade */
+#ysb-native-exit {
+  transition:
+    opacity 0.24s var(--ios-spring-soft),
+    transform 0.28s var(--ios-spring-pop) !important;
+}
+
+
+/* ==========================================================================
+   YSBills · Optimized '记一笔' Sheet Presentation (60/120fps WKWebView)
+   - Fast spring arrival (0.42s) and crisp dismiss (0.28s)
+   - Pure transform/opacity on background page (no expensive filter animation)
+   - Tight, snappy inner stagger + authentic iOS grabber indicator
+   ========================================================================== */
+.page {
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  will-change: transform;
+}
+body.sheet-open .page.active {
+  transform: scale(0.962) translate3d(0, 8px, 0) !important;
+  border-radius: 26px !important;
+  overflow: hidden;
+}
+
+.sheet-mask {
+  opacity: 0;
+  transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  will-change: opacity;
+}
+.sheet-mask.show {
+  opacity: 1;
+}
+
+/* Sheet dismiss (default state): crisp & fast */
+.sheet {
+  transform: translate3d(0, 100%, 0) !important;
+  opacity: 1 !important;
+  transition: transform 0.28s cubic-bezier(0.32, 0.72, 0, 1) !important;
+  will-change: transform;
+  contain: layout style;
+}
+/* Sheet present: silky iOS decelerating spring */
+.sheet.show {
+  transform: translate3d(0, 0, 0) !important;
+  transition: transform 0.42s cubic-bezier(0.18, 1, 0.28, 1) !important;
+}
+
+/* iPad centered modal pop with subtle scale spring */
+@media (min-width: 768px) {
+  html.device-ipad .sheet {
+    transform: translate3d(-50%, -46%, 0) scale(0.95) !important;
+    opacity: 0 !important;
+    transition:
+      transform 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+      opacity 0.2s ease !important;
+  }
+  html.device-ipad .sheet.show {
+    transform: translate3d(-50%, -50%, 0) scale(1) !important;
+    opacity: 1 !important;
+    transition:
+      transform 0.38s cubic-bezier(0.18, 1, 0.28, 1),
+      opacity 0.26s ease !important;
+  }
+}
+
+/* Subtle iOS grabber bar above sheet title */
+.sheet-nav::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--label3);
+  opacity: 0.7;
+  pointer-events: none;
+}
+.sheet-nav {
+  position: relative;
+  padding-top: 12px !important;
+  height: 62px !important;
+}
+
+/* Tight, non-sluggish inner stagger so form feels instantly ready */
+.sheet .sheet-body > * {
+  transition:
+    opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.32s cubic-bezier(0.18, 1, 0.28, 1) !important;
+  will-change: transform, opacity;
+}
+.sheet:not(.show) .sheet-body > * {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+  transition-delay: 0s !important;
+}
+.sheet.show .sheet-body > * {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+.sheet.show .sheet-body > *:nth-child(1) { transition-delay: 0.02s !important; }
+.sheet.show .sheet-body > *:nth-child(2) { transition-delay: 0.05s !important; }
+.sheet.show .sheet-body > *:nth-child(3) { transition-delay: 0.08s !important; }
+.sheet.show .sheet-body > *:nth-child(4) { transition-delay: 0.10s !important; }
+
+
+/* ==========================================================================
+   YSBills · Apple Music 'Now Playing' Sheet Transition
+   Why this hits native 60/120fps in a-Shell WKWebView:
+   1. Unified physical card: NO per-child opacity/transform stagger delays.
+   2. Zero live blur / border-radius rasterization on large scrolling layers
+      during motion (uses pure GPU transform + opacity compositing only).
+   3. Signature Apple Music damped spring curve: fast lift, long silky settle.
+   4. Supports interactive swipe-down-to-dismiss on the grabber header.
+   ========================================================================== */
+:root {
+  /* Balanced cubic-bezier fallback for older WebKit builds */
+  --am-open: cubic-bezier(0.28, 0.84, 0.30, 1.00);
+  --am-close: cubic-bezier(0.36, 0.08, 0.62, 1.00);
+  --am-open-dur: 0.46s;
+  --am-close-dur: 0.34s;
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    /* True iOS physical damped spring (zeta=0.90 open, zeta=0.99 close) */
+    --am-open: linear(0.0000, 0.0455, 0.1495, 0.2770, 0.4068, 0.5272, 0.6324, 0.7205, 0.7921, 0.8485, 0.8921, 0.9249, 0.9491, 0.9666, 0.9790, 0.9875, 0.9932, 0.9969, 1.0000);
+    --am-close: linear(0.0000, 0.0589, 0.1845, 0.3277, 0.4642, 0.5833, 0.6819, 0.7607, 0.8221, 0.8691, 0.9045, 0.9309, 0.9503, 0.9644, 1.0000);
+  }
+}
+
+/* Background page: pure GPU transform ONLY (never animate border-radius or filter) */
+.page {
+  transform: scale(1) translate3d(0, 0, 0);
+  transform-origin: center top;
+  transition: transform var(--am-open-dur) var(--am-open) !important;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+body.sheet-open .page.active {
+  transform: scale(0.93) translate3d(0, 12px, 0) !important;
+  border-radius: 0 !important;
+  overflow: hidden;
+}
+body.sheet-closing .page.active {
+  transition: transform var(--am-close-dur) var(--am-close) !important;
+}
+
+/* Dimming scrim synced to the exact same spring duration */
+.sheet-mask {
+  background: rgba(0, 0, 0, 0.42) !important;
+  opacity: 0;
+  transition: opacity var(--am-close-dur) cubic-bezier(0.4, 0, 0.2, 1) !important;
+  will-change: opacity;
+}
+.sheet-mask.show {
+  opacity: 1;
+  transition: opacity var(--am-open-dur) cubic-bezier(0.25, 0.1, 0.25, 1) !important;
+}
+
+/* The Sheet itself: one single unified compositor layer */
+.sheet {
+  transform: translate3d(0, 102%, 0) !important;
+  opacity: 1 !important;
+  border-radius: 30px 30px 0 0 !important;
+  background: var(--bg) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 -10px 38px rgba(0, 0, 0, 0.18) !important;
+  transition: transform var(--am-close-dur) var(--am-close) !important;
+  will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  contain: layout paint style;
+}
+.sheet.show {
+  transform: translate3d(0, 0, 0) !important;
+  transition: transform var(--am-open-dur) var(--am-open) !important;
+}
+.sheet.dragging {
+  transition: none !important;
+}
+
+/* Header: crisp solid surface (removing live backdrop-filter kills frame drops!) */
+.sheet-nav {
+  background: var(--bg) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-bottom: 0.5px solid var(--sep) !important;
+  touch-action: none;
+}
+
+/* Remove per-child stagger delays so the whole card glides as ONE piece */
+.sheet .sheet-body > *,
+.sheet:not(.show) .sheet-body > *,
+.sheet.show .sheet-body > * {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  transition-delay: 0s !important;
+}
+
+/* While sheet is animating/open, disable blur on hidden background dock/exit */
+body.sheet-open .dock,
+body.sheet-open .fab-secondary,
+body.sheet-open #ysb-native-exit {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  transition: opacity 0.2s ease, transform 0.32s var(--am-close) !important;
+}
+
+/* iPad centered modal keeps the same fluid Apple Music curve */
+@media (min-width: 768px) {
+  html.device-ipad .sheet {
+    transform: translate3d(-50%, -44%, 0) scale(0.92) !important;
+    opacity: 0 !important;
+    border-radius: 26px !important;
+    transition:
+      transform 0.28s var(--am-close),
+      opacity 0.22s ease !important;
+  }
+  html.device-ipad .sheet.show {
+    transform: translate3d(-50%, -50%, 0) scale(1) !important;
+    opacity: 1 !important;
+    transition:
+      transform 0.48s var(--am-open),
+      opacity 0.3s ease !important;
+  }
+}
+
+
+/* ==========================================================================
+   YSBills · 60/120fps WKWebView Performance Lock
+   Root causes fixed:
+   1. Removed full-page transform scale(0.93) during sheet open/close
+      (re-compositing the entire scrolled page every frame caused lag).
+   2. Removed excessive will-change layers (kept strictly on .sheet/.sheet-mask).
+   3. Replaced heavy 24-48px blur passes with crisp high-alpha translucent fills
+      on secondary chrome; kept lightweight 12px frost ONLY on floating Dock/FAB.
+   4. Switched sheet easing to CoreAnimation-native cubic-bezier curve.
+   ========================================================================== */
+
+/* Keep background page completely stationary during modal transitions -> huge FPS boost */
+.page,
+body.sheet-open .page.active,
+body.sheet-closing .page.active {
+  transform: none !important;
+  border-radius: 0 !important;
+  will-change: auto !important;
+  transition: none !important;
+}
+
+/* Remove excessive GPU layer promotion on static/inner elements */
+.hero, .month-strip, .mini-stats, .section, .dock-wrap, .dock-thumb,
+.fab, .fab-secondary, .seg-thumb, .toast, .alert-box,
+.sheet .sheet-body > * {
+  will-change: auto !important;
+}
+
+/* Keep CoreAnimation-native GPU layers strictly on the moving sheet & scrim */
+.sheet-mask {
+  background: rgba(0, 0, 0, 0.36) !important;
+  will-change: opacity !important;
+  transition: opacity 0.24s ease-out !important;
+}
+.sheet-mask.show {
+  transition: opacity 0.32s ease-out !important;
+}
+
+.sheet {
+  will-change: transform !important;
+  transform: translate3d(0, 100%, 0) !important;
+  transition: transform 0.26s cubic-bezier(0.32, 0.72, 0, 1) !important;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.14) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.sheet.show {
+  transform: translate3d(0, 0, 0) !important;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+.sheet.dragging {
+  transition: none !important;
+}
+
+/* Lightweight frosted glass (12px max) ONLY on primary floating Dock & OCR button;
+   zero blur on scrolled nav, sheet-nav, toast, alert, exit button. */
+.nav.scrolled {
+  background: rgba(var(--lg-bg-rgb), 0.94) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.sheet-nav, .toast, .alert-box, #ysb-native-exit {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.toast {
+  background: rgba(24, 26, 34, 0.92) !important;
+}
+.alert-box {
+  background: rgba(var(--lg-bg-rgb), 0.96) !important;
+}
+#ysb-native-exit {
+  background: rgba(var(--lg-bg-rgb), 0.92) !important;
+}
+
+html.device-phone .dock,
+html.device-phone .fab-secondary,
+.dock,
+.fab-secondary {
+  -webkit-backdrop-filter: blur(12px) !important;
+  backdrop-filter: blur(12px) !important;
+  background: rgba(var(--lg-bg-rgb), var(--lg-alpha-strong)) !important;
+}
+/* Drop blur completely on hidden Dock while a sheet is open */
+body.sheet-open .dock,
+body.sheet-open .fab-secondary {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+body.sheet-open .dock-wrap {
+  transition: opacity 0.16s ease, transform 0.22s ease-out !important;
+}
+
+/* Fast, zero-jank card appearance on initial load */
+.hero, .month-strip, .mini-stats, .section {
+  animation-duration: 0.28s !important;
+  animation-delay: 0s !important;
+}
+
+/* Disable box-shadow transitions on buttons/chips */
+.chip, .period-chip, .opt-chip, .type-option, .btn-block,
+.month-card, .mini-stat, .cell, .set-row, .dock-item, .fab, .fab-secondary {
+  transition: transform 0.16s ease-out, opacity 0.14s ease-out, background-color 0.14s ease-out !important;
+}
+
+
+/* ==========================================================================
+   YSBills · iOS 27 Floating Card (Expands Directly From '+' / OCR Button)
+   Pure GPU transform(scale) + opacity with dynamic transform-origin.
+   Zero blur/border-radius/width animation during motion for locked 60/120fps.
+   ========================================================================== */
+#sheet, #ocr-sheet {
+  left: 10px !important;
+  right: 10px !important;
+  bottom: max(18px, calc(env(safe-area-inset-bottom, 0px) + 6px)) !important;
+  max-height: calc(100vh - env(safe-area-inset-top, 0px) - max(18px, env(safe-area-inset-bottom, 0px)) - 28px) !important;
+  border-radius: 34px !important;
+  border: 0.5px solid var(--lg-edge) !important;
+  background: var(--bg) !important;
+  box-shadow:
+    0 20px 56px rgba(15, 23, 42, 0.22),
+    0 2px 10px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+
+  /* Closed: tucked tightly inside the '+' button */
+  transform-origin: calc(100% - 41px) calc(100% - 35px);
+  transform: translate3d(0, 0, 0) scale(0.10) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition:
+    transform 0.24s cubic-bezier(0.40, 0.00, 0.72, 1.00),
+    opacity 0.16s ease-in !important;
+  will-change: transform, opacity !important;
+}
+
+#sheet.show, #ocr-sheet.show {
+  transform: translate3d(0, 0, 0) scale(1) !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transition:
+    transform 0.36s cubic-bezier(0.20, 1.00, 0.32, 1.00),
+    opacity 0.18s ease-out !important;
+}
+
+/* Remove bottom-sheet drag grabber since card emerges from the '+' button */
+#sheet .sheet-nav::before,
+#ocr-sheet .sheet-nav::before {
+  display: none !important;
+}
+#sheet .sheet-nav,
+#ocr-sheet .sheet-nav {
+  padding-top: 8px !important;
+  height: 58px !important;
+  border-radius: 34px 34px 0 0 !important;
+  background: var(--bg) !important;
+  border-bottom: 0.5px solid var(--sep) !important;
+}
+
+/* Gentle scrim so card pops cleanly without slowing GPU */
+#mask, #ocr-mask {
+  background: rgba(0, 0, 0, 0.30) !important;
+  transition: opacity 0.22s ease-out !important;
+}
+#mask.show, #ocr-mask.show {
+  transition: opacity 0.28s ease-out !important;
+}
+
+/* iPad: keep centered floating card but still expand smoothly */
+@media (min-width: 768px) {
+  html.device-ipad #sheet,
+  html.device-ipad #ocr-sheet {
+    left: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    top: 50% !important;
+    width: min(520px, 90vw) !important;
+    border-radius: 30px !important;
+    transform: translate3d(-50%, -50%, 0) scale(0.86) !important;
+    opacity: 0 !important;
+  }
+  html.device-ipad #sheet.show,
+  html.device-ipad #ocr-sheet.show {
+    transform: translate3d(-50%, -50%, 0) scale(1) !important;
+    opacity: 1 !important;
+  }
+}
+
+
+/* ==========================================================================
+   YSBills · Full-Screen '记一笔' & '识图记账' + iOS 27 Liquid Glass Sheen
+   - True edge-to-edge full screen with proper safe-area insets.
+   - Single-row scrollable currency strip frees ~175px so ALL content fits
+     cleanly on one screen with zero clipping or crowding.
+   - Pure GPU expand-from-'+' animation + lightweight specular sheen sweep
+     (zero heavy backdrop-filter during motion -> locked 60/120fps).
+   ========================================================================== */
+#sheet, #ocr-sheet {
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: var(--bg) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  overflow: hidden !important;
+
+  /* Expand smoothly from '+' / OCR button center */
+  transform-origin: calc(100% - 48px) calc(100% - 56px);
+  transform: translate3d(0, 0, 0) scale(0.08) !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition:
+    transform 0.24s cubic-bezier(0.40, 0.00, 0.72, 1.00),
+    opacity 0.16s ease-in !important;
+  will-change: transform, opacity !important;
+}
+
+#sheet.show, #ocr-sheet.show {
+  transform: translate3d(0, 0, 0) scale(1) !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transition:
+    transform 0.38s cubic-bezier(0.18, 1.00, 0.30, 1.00),
+    opacity 0.18s ease-out !important;
+}
+
+/* iOS 27 Liquid Glass specular light-sweep on open (pure GPU transform/opacity) */
+@keyframes lgSheenSweep {
+  0%   { opacity: 0.55; transform: translate3d(25%, 35%, 0) scale(0.85); }
+  55%  { opacity: 0.32; transform: translate3d(-5%, -5%, 0) scale(1.05); }
+  100% { opacity: 0;    transform: translate3d(-25%, -30%, 0) scale(1.15); }
+}
+#sheet::after, #ocr-sheet::after {
+  content: "";
+  position: absolute;
+  inset: -15%;
+  pointer-events: none;
+  z-index: 20;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse 70% 55% at 65% 65%,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(130, 190, 255, 0.22) 32%,
+    transparent 68%
+  );
+}
+#sheet.show::after, #ocr-sheet.show::after {
+  animation: lgSheenSweep 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+html.theme-dark #sheet::after,
+html.theme-dark #ocr-sheet::after {
+  background: radial-gradient(
+    ellipse 70% 55% at 65% 65%,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(100, 180, 255, 0.14) 35%,
+    transparent 68%
+  );
+}
+
+/* Full-screen header with exact top safe area & iOS 27 glass capsule buttons */
+#sheet .sheet-nav,
+#ocr-sheet .sheet-nav {
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) 16px 10px !important;
+  height: auto !important;
+  min-height: calc(52px + env(safe-area-inset-top, 0px)) !important;
+  border-radius: 0 !important;
+  background: var(--bg) !important;
+  border-bottom: 0.5px solid var(--sep) !important;
+  box-sizing: border-box !important;
+}
+#sheet .sheet-nav .nav-btn.cancel,
+#ocr-sheet .sheet-nav .nav-btn.cancel {
+  background: rgba(var(--lg-bg-rgb), 0.78) !important;
+  border: 0.5px solid var(--lg-edge) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, var(--lg-spec)), 0 2px 8px rgba(15, 23, 42, 0.05) !important;
+}
+#sheet .sheet-nav .nav-btn.done,
+#ocr-sheet .sheet-nav .nav-btn.done {
+  border: 0.5px solid rgba(255, 255, 255, 0.30) !important;
+  box-shadow: 0 3px 12px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.38) !important;
+}
+
+/* Full-screen body spacing so ALL fields & save button fit cleanly without clipping */
+#sheet .sheet-body,
+#ocr-sheet .sheet-body {
+  padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+  display: flex;
+  flex-direction: column;
+}
+#sheet .type-picker {
+  margin-bottom: 14px !important;
+}
+#sheet .type-option {
+  height: 46px !important;
+}
+#sheet .form-section {
+  margin-bottom: 14px !important;
+}
+
+/* Compact horizontal single-row scrollable currency pills (frees ~175px vertically!) */
+#tx-currency-chips {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  justify-content: flex-start !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  scrollbar-width: none !important;
+  gap: 7px !important;
+  padding: 6px 0 4px !important;
+  margin-left: 8px !important;
+  max-width: calc(100% - 80px) !important;
+}
+#tx-currency-chips::-webkit-scrollbar {
+  display: none !important;
+}
+#tx-currency-chips .opt-chip {
+  flex: 0 0 auto !important;
+  height: 32px !important;
+  padding: 0 12px !important;
+  font-size: 13.5px !important;
+  white-space: nowrap !important;
+}
+
+/* Keep quick category tags compact & tidy */
+#sheet .suggest {
+  gap: 7px !important;
+  margin-bottom: 16px !important;
+}
+#sheet .suggest span {
+  height: 32px !important;
+  padding: 0 12px !important;
+  font-size: 14px !important;
+}
+#sheet .btn-block {
+  height: 50px !important;
+  margin-top: auto !important;
+  flex-shrink: 0 !important;
+}
+
+/* iPad keeps clean centered modal look */
+@media (min-width: 768px) {
+  html.device-ipad #sheet,
+  html.device-ipad #ocr-sheet {
+    top: 50% !important;
+    left: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: min(520px, 90vw) !important;
+    height: auto !important;
+    max-height: 88vh !important;
+    border-radius: 30px !important;
+    border: 0.5px solid var(--lg-edge) !important;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.22) !important;
+    transform-origin: center center !important;
+    transform: translate3d(-50%, -50%, 0) scale(0.88) !important;
+  }
+  html.device-ipad #sheet.show,
+  html.device-ipad #ocr-sheet.show {
+    transform: translate3d(-50%, -50%, 0) scale(1) !important;
+  }
+  html.device-ipad #sheet .sheet-nav,
+  html.device-ipad #ocr-sheet .sheet-nav {
+    padding: 12px 16px !important;
+    min-height: 56px !important;
+  }
+}
+
+
+/* Match '全部 / 收入 / 支出' segmented bar animation exactly to the Dock */
+#segmented .seg-thumb {
+  left: 3px;
+  top: 3px;
+  bottom: 3px;
+  transition:
+    transform 0.46s var(--ios-spring),
+    width 0.36s var(--ios-spring) !important;
+  -webkit-transform: translate3d(0, 0, 0) scaleX(1);
+  transform: translate3d(0, 0, 0) scaleX(1);
+  transform-origin: center center;
+}
+#segmented button {
+  transition:
+    color 0.28s var(--ios-spring-soft),
+    transform 0.26s var(--ios-spring-pop) !important;
+}
+#segmented button:active {
+  transform: scale(0.92) translateZ(0) !important;
+  transition: transform 0.09s ease-out !important;
+}
+#segmented button.active {
+  font-weight: 650;
+}
+
+
+/* ==========================================================================
+   YSBills · Refined Dark Mode Color Luminance (OLED-friendly, low glare)
+   Applies equally to manual dark theme (.theme-dark) and system dark mode.
+   ========================================================================== */
+html.theme-dark, html.theme-dark:root {
+  --green: #4ab56a;
+  --red: #d45b54;
+  --orange: #d49440;
+}
+html.theme-dark .hero {
+  background:
+    radial-gradient(110% 80% at 88% -15%, rgba(255, 255, 255, 0.08) 0%, transparent 55%),
+    linear-gradient(155deg,
+      color-mix(in srgb, var(--accent) 56%, #0c1220) 0%,
+      color-mix(in srgb, var(--accent) 44%, #090d18) 56%,
+      color-mix(in srgb, var(--accent) 32%, #060912) 100%) !important;
+  border: 0.5px solid color-mix(in srgb, var(--accent) 28%, rgba(255, 255, 255, 0.12)) !important;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25) !important;
+}
+html.theme-dark .hero::before {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.09) 0%, transparent 36%) !important;
+  opacity: 0.6 !important;
+}
+html.theme-dark .hero-balance {
+  color: rgba(255, 255, 255, 0.92) !important;
+  text-shadow: none !important;
+}
+html.theme-dark .hero-label,
+html.theme-dark .hero-col-label {
+  color: rgba(226, 232, 240, 0.68) !important;
+}
+html.theme-dark .hero-col-value {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+html.theme-dark .hero-row,
+html.theme-dark .hero-col + .hero-col {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+html.theme-dark .fab {
+  background:
+    radial-gradient(90% 90% at 30% 15%, rgba(255, 255, 255, 0.16) 0%, transparent 55%),
+    linear-gradient(160deg,
+      color-mix(in srgb, var(--accent) 68%, #101829) 0%,
+      color-mix(in srgb, var(--accent) 56%, #0b1120) 55%,
+      color-mix(in srgb, var(--accent) 46%, #080c16) 100%) !important;
+  border: 0.5px solid color-mix(in srgb, var(--accent) 34%, rgba(255, 255, 255, 0.16)) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  box-shadow:
+    0 8px 20px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.26) !important;
+}
+html.theme-dark .fab-secondary,
+html.theme-dark .dock-item.active {
+  color: color-mix(in srgb, var(--accent) 78%, #d4e4ff) !important;
+}
+html.theme-dark .period-chip.active {
+  background: rgba(255, 255, 255, 0.20) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.14) !important;
+}
+html.theme-dark .chip.active,
+html.theme-dark .opt-chip.active,
+html.theme-dark .btn-block,
+html.theme-dark #sheet .sheet-nav .nav-btn.done,
+html.theme-dark #ocr-sheet .sheet-nav .nav-btn.done {
+  background: color-mix(in srgb, var(--accent) 62%, #0c1220) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  border: 0.5px solid color-mix(in srgb, var(--accent) 34%, rgba(255, 255, 255, 0.14)) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+html.theme-dark .cell-icon.income {
+  background: linear-gradient(135deg, #2f7d47, #27683b) !important;
+}
+html.theme-dark .cell-icon.expend {
+  background: linear-gradient(135deg, #9c3d37, #81302b) !important;
+}
+html.theme-dark .set-icon.blue,
+html.theme-dark .set-icon.accent {
+  background: color-mix(in srgb, var(--accent) 64%, #0b101c) !important;
+}
+html.theme-dark .set-icon.green  { background: #2c7a44 !important; }
+html.theme-dark .set-icon.orange { background: #a16823 !important; }
+html.theme-dark .set-icon.red    { background: #9c3d37 !important; }
+html.theme-dark .set-icon.purple { background: #6f3b96 !important; }
+html.theme-dark .set-icon.teal   { background: #266f7f !important; }
+
+/* Mirror exact same low-glare dark mode palette for system dark mode */
+@media (prefers-color-scheme: dark) {
+  html.theme-system, html.theme-system:root {
+    --green: #4ab56a;
+    --red: #d45b54;
+    --orange: #d49440;
+  }
+  html.theme-system .hero {
+    background:
+      radial-gradient(110% 80% at 88% -15%, rgba(255, 255, 255, 0.08) 0%, transparent 55%),
+      linear-gradient(155deg,
+        color-mix(in srgb, var(--accent) 56%, #0c1220) 0%,
+        color-mix(in srgb, var(--accent) 44%, #090d18) 56%,
+        color-mix(in srgb, var(--accent) 32%, #060912) 100%) !important;
+    border: 0.5px solid color-mix(in srgb, var(--accent) 28%, rgba(255, 255, 255, 0.12)) !important;
+    box-shadow:
+      0 10px 26px rgba(0, 0, 0, 0.48),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.25) !important;
+  }
+  html.theme-system .hero::before {
+    background: linear-gradient(165deg, rgba(255, 255, 255, 0.09) 0%, transparent 36%) !important;
+    opacity: 0.6 !important;
+  }
+  html.theme-system .hero-balance {
+    color: rgba(255, 255, 255, 0.92) !important;
+    text-shadow: none !important;
+  }
+  html.theme-system .hero-label,
+  html.theme-system .hero-col-label {
+    color: rgba(226, 232, 240, 0.68) !important;
+  }
+  html.theme-system .hero-col-value {
+    color: rgba(255, 255, 255, 0.88) !important;
+  }
+  html.theme-system .hero-row,
+  html.theme-system .hero-col + .hero-col {
+    border-color: rgba(255, 255, 255, 0.12) !important;
+  }
+  html.theme-system .fab {
+    background:
+      radial-gradient(90% 90% at 30% 15%, rgba(255, 255, 255, 0.16) 0%, transparent 55%),
+      linear-gradient(160deg,
+        color-mix(in srgb, var(--accent) 68%, #101829) 0%,
+        color-mix(in srgb, var(--accent) 56%, #0b1120) 55%,
+        color-mix(in srgb, var(--accent) 46%, #080c16) 100%) !important;
+    border: 0.5px solid color-mix(in srgb, var(--accent) 34%, rgba(255, 255, 255, 0.16)) !important;
+    color: rgba(255, 255, 255, 0.92) !important;
+    box-shadow:
+      0 8px 20px rgba(0, 0, 0, 0.46),
+      inset 0 1px 0 rgba(255, 255, 255, 0.20),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.26) !important;
+  }
+  html.theme-system .fab-secondary,
+  html.theme-system .dock-item.active {
+    color: color-mix(in srgb, var(--accent) 78%, #d4e4ff) !important;
+  }
+  html.theme-system .period-chip.active {
+    background: rgba(255, 255, 255, 0.20) !important;
+    color: rgba(255, 255, 255, 0.92) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.14) !important;
+  }
+  html.theme-system .chip.active,
+  html.theme-system .opt-chip.active,
+  html.theme-system .btn-block,
+  html.theme-system #sheet .sheet-nav .nav-btn.done,
+  html.theme-system #ocr-sheet .sheet-nav .nav-btn.done {
+    background: color-mix(in srgb, var(--accent) 62%, #0c1220) !important;
+    color: rgba(255, 255, 255, 0.92) !important;
+    border: 0.5px solid color-mix(in srgb, var(--accent) 34%, rgba(255, 255, 255, 0.14)) !important;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  }
+  html.theme-system .cell-icon.income {
+    background: linear-gradient(135deg, #2f7d47, #27683b) !important;
+  }
+  html.theme-system .cell-icon.expend {
+    background: linear-gradient(135deg, #9c3d37, #81302b) !important;
+  }
+  html.theme-system .set-icon.blue,
+  html.theme-system .set-icon.accent {
+    background: color-mix(in srgb, var(--accent) 64%, #0b101c) !important;
+  }
+  html.theme-system .set-icon.green  { background: #2c7a44 !important; }
+  html.theme-system .set-icon.orange { background: #a16823 !important; }
+  html.theme-system .set-icon.red    { background: #9c3d37 !important; }
+  html.theme-system .set-icon.purple { background: #6f3b96 !important; }
+  html.theme-system .set-icon.teal   { background: #266f7f !important; }
+}
+
+
+/* iOS 27 Interactive Swipe-Back Gesture feedback (GPU-only) */
+.set-subpage.swipe-dragging,
+#page-settings.swipe-dragging {
+  transition: none !important;
+  animation: none !important;
+  will-change: transform;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.14);
+}
+.set-subpage.swipe-settle,
+#page-settings.swipe-settle {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+#swipe-back-pill {
+  position: fixed;
+  top: 50%;
+  left: 8px;
+  z-index: 950;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--lg-bg-rgb), 0.90);
+  border: 0.5px solid var(--lg-edge);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  color: var(--label);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(-16px, -50%, 0) scale(0.8);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+#swipe-back-pill svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#swipe-back-pill.visible {
+  opacity: 1;
+}
+
+
+/* ==========================================================================
+   YSBills · Swipe-Back Specificity Override (fixes !important lock)
+   & Active Category Pill Highlight
+   ========================================================================== */
+#sheet.swipe-dragging,
+#ocr-sheet.swipe-dragging,
+#page-settings.swipe-dragging,
+.set-subpage.swipe-dragging {
+  transition: none !important;
+  animation: none !important;
+  transform: var(--swipe-tx, translate3d(0, 0, 0)) !important;
+  box-shadow: -10px 0 28px rgba(0, 0, 0, 0.16) !important;
+}
+#sheet.swipe-settle,
+#ocr-sheet.swipe-settle,
+#page-settings.swipe-settle,
+.set-subpage.swipe-settle {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  transform: var(--swipe-tx, translate3d(0, 0, 0)) !important;
+}
+#sheet .sheet-body,
+#ocr-sheet .sheet-body,
+#settings-scroll,
+#page-settings {
+  touch-action: pan-y;
+}
+
+/* Active category pill in '记一笔' matches accent color */
+#sheet .suggest span {
+  transition: background-color 0.18s ease, color 0.18s ease, transform 0.14s ease !important;
+}
+#sheet .suggest span.active {
+  background: var(--accent) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  box-shadow: 0 2px 8px var(--accent-glow) !important;
+}
+html.theme-dark #sheet .suggest span.active {
+  background: color-mix(in srgb, var(--accent) 62%, #0c1220) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  border: 0.5px solid color-mix(in srgb, var(--accent) 34%, rgba(255, 255, 255, 0.14)) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28) !important;
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-system #sheet .suggest span.active {
+    background: color-mix(in srgb, var(--accent) 62%, #0c1220) !important;
+    color: rgba(255, 255, 255, 0.92) !important;
+    border: 0.5px solid color-mix(in srgb, var(--accent) 34%, rgba(255, 255, 255, 0.14)) !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28) !important;
+  }
+}
+
+
+/* ==========================================================================
+   YSBills · Unified iOS 27 Capsule Button System
+   Every primary, secondary, chip, pill, and icon button shares one geometry,
+   border-hairline, specular highlight, and tactile press curve.
+   ========================================================================== */
+:root {
+  --btn-h-lg: 50px;
+  --btn-h-md: 36px;
+  --btn-h-sm: 32px;
+  --btn-border-light: rgba(15, 23, 42, 0.10);
+  --btn-border-dark: rgba(255, 255, 255, 0.13);
+  --btn-border: var(--btn-border-light);
+}
+html.theme-dark, html.theme-dark:root {
+  --btn-border: var(--btn-border-dark);
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-system, html.theme-system:root {
+    --btn-border: var(--btn-border-dark);
+  }
+}
+
+/* Base pill geometry & consistent tactile press for all buttons */
+.btn-block,
+.nav-btn,
+.sheet-nav .nav-btn.cancel,
+.sheet-nav .nav-btn.done,
+.chip,
+.period-chip,
+.opt-chip,
+#sheet .suggest span,
+.type-option,
+#ysb-native-exit,
+.cell-delete {
+  border-radius: 999px !important;
+  font-weight: 580 !important;
+  letter-spacing: -0.15px;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease,
+    color 0.16s ease,
+    opacity 0.14s ease !important;
+}
+.btn-block:active,
+.nav-btn:active,
+.chip:active,
+.period-chip:active,
+.opt-chip:active,
+#sheet .suggest span:active,
+.type-option:active,
+#ysb-native-exit:active,
+.cell-delete:active {
+  transform: scale(0.94) !important;
+}
+
+/* Neutral / Secondary pill buttons (unified surface + subtle hairline) */
+.chip,
+.period-chip,
+.opt-chip,
+#sheet .suggest span,
+.sheet-nav .nav-btn.cancel,
+#sheet .sheet-nav .nav-btn.cancel,
+#ocr-sheet .sheet-nav .nav-btn.cancel,
+.cell-delete {
+  background: var(--fill) !important;
+  color: var(--label) !important;
+  border: 0.5px solid var(--btn-border) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+}
+html.theme-dark .chip,
+html.theme-dark .period-chip,
+html.theme-dark .opt-chip,
+html.theme-dark #sheet .suggest span,
+html.theme-dark .sheet-nav .nav-btn.cancel,
+html.theme-dark .cell-delete {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+.cell-delete {
+  color: var(--red) !important;
+}
+
+/* Primary / Active pill buttons (unified accent fill + soft rim) */
+.btn-block,
+.sheet-nav .nav-btn.done,
+#sheet .sheet-nav .nav-btn.done,
+#ocr-sheet .sheet-nav .nav-btn.done,
+.chip.active,
+.opt-chip.active,
+#sheet .suggest span.active {
+  background: var(--accent) !important;
+  color: #ffffff !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.24) !important;
+  font-weight: 640 !important;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 26%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+}
+html.theme-dark .btn-block,
+html.theme-dark .sheet-nav .nav-btn.done,
+html.theme-dark .chip.active,
+html.theme-dark .opt-chip.active,
+html.theme-dark #sheet .suggest span.active {
+  background: color-mix(in srgb, var(--accent) 62%, #0c1220) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  border: 0.5px solid color-mix(in srgb, var(--accent) 34%, rgba(255, 255, 255, 0.14)) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-system .btn-block,
+  html.theme-system .sheet-nav .nav-btn.done,
+  html.theme-system .chip.active,
+  html.theme-system .opt-chip.active,
+  html.theme-system #sheet .suggest span.active {
+    background: color-mix(in srgb, var(--accent) 62%, #0c1220) !important;
+    color: rgba(255, 255, 255, 0.92) !important;
+    border: 0.5px solid color-mix(in srgb, var(--accent) 34%, rgba(255, 255, 255, 0.14)) !important;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  }
+}
+
+/* Period chips active: unified muted monochrome pill */
+.period-chip.active {
+  background: var(--label) !important;
+  color: var(--bg) !important;
+  border-color: transparent !important;
+  font-weight: 640 !important;
+}
+html.theme-dark .period-chip.active {
+  background: rgba(255, 255, 255, 0.22) !important;
+  color: rgba(255, 255, 255, 0.94) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.14) !important;
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-system .period-chip.active {
+    background: rgba(255, 255, 255, 0.22) !important;
+    color: rgba(255, 255, 255, 0.94) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.14) !important;
+  }
+}
+
+/* Unified chip heights across the whole app */
+.chip, .period-chip, .opt-chip, #sheet .suggest span {
+  height: var(--btn-h-sm) !important;
+  padding: 0 13px !important;
+  font-size: 13.5px !important;
+}
+.type-option {
+  height: 46px !important;
+  border: 0.5px solid var(--btn-border) !important;
+  background: var(--card) !important;
+  font-weight: 620 !important;
+}
+.type-option.income.active {
+  background: color-mix(in srgb, var(--green) 16%, var(--card)) !important;
+  color: var(--green) !important;
+  border-color: color-mix(in srgb, var(--green) 42%, transparent) !important;
+  box-shadow: none !important;
+}
+.type-option.expend.active {
+  background: color-mix(in srgb, var(--red) 16%, var(--card)) !important;
+  color: var(--red) !important;
+  border-color: color-mix(in srgb, var(--red) 42%, transparent) !important;
+  box-shadow: none !important;
+}
+.btn-block {
+  height: var(--btn-h-lg) !important;
+  font-size: 16.5px !important;
+}
+
+/* Keep sheet cancel/done balanced pill size */
+#sheet .sheet-nav .nav-btn.cancel,
+#sheet .sheet-nav .nav-btn.done,
+#ocr-sheet .sheet-nav .nav-btn.cancel,
+#ocr-sheet .sheet-nav .nav-btn.done {
+  height: var(--btn-h-md) !important;
+  min-width: 72px !important;
+  padding: 0 16px !important;
+  font-size: 15.5px !important;
+}
+
+/* Ensure BariStore-style swipe never collides with text selection or horizontal scroll */
+#sheet, #ocr-sheet, #page-settings, .set-subpage {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-y;
+}
+#sheet input, #sheet textarea, #ocr-sheet input, #ocr-sheet textarea, #page-settings input {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+
+/* Fix clipped drop-shadow halo inside overflow-x scrollable pill strips */
+#tx-currency-chips {
+  padding: 6px 2px 6px !important;
+}
+#tx-currency-chips .opt-chip,
+#tx-currency-chips .opt-chip.active,
+.chips .chip,
+.chips .chip.active,
+.period-bar .period-chip,
+.period-bar .period-chip.active {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+}
+html.theme-dark #tx-currency-chips .opt-chip,
+html.theme-dark #tx-currency-chips .opt-chip.active,
+html.theme-dark .chips .chip,
+html.theme-dark .chips .chip.active,
+html.theme-dark .period-bar .period-chip,
+html.theme-dark .period-bar .period-chip.active {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+
+
+/* ==========================================================================
+   YSBills · Apple HIG Minimalist Polish
+   Elegant proportions, centered currency row, quiet hairline separators,
+   and crisp alignment across Home, Settings, and '记一笔'.
+   ========================================================================== */
+#sheet .form-section {
+  border-radius: 20px !important;
+  overflow: hidden;
+  border: 0.5px solid var(--sep) !important;
+  background: var(--card) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.02) !important;
+}
+#sheet .form-row {
+  min-height: 50px !important;
+  padding: 0 16px !important;
+  align-items: center !important;
+}
+#sheet .form-row + .form-row::before {
+  left: 16px !important;
+  right: 0 !important;
+  background: var(--sep) !important;
+  height: 0.5px !important;
+}
+#sheet .form-label {
+  width: 64px !important;
+  font-size: 15.5px !important;
+  font-weight: 500 !important;
+  color: var(--label) !important;
+  letter-spacing: -0.2px;
+}
+#sheet .form-field {
+  font-size: 16px !important;
+  font-weight: 450 !important;
+  letter-spacing: -0.2px;
+}
+
+/* Redesigned Apple-style Currency Selector Row */
+#sheet .form-row.currency-row {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  min-height: auto !important;
+  padding: 12px 0 10px !important;
+}
+.currency-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px 8px;
+}
+.currency-current {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--label2);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.15px;
+}
+.currency-strip-wrap {
+  width: 100%;
+  overflow: hidden;
+}
+#tx-currency-chips {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  padding: 2px 16px 4px !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  scrollbar-width: none !important;
+  box-sizing: border-box !important;
+}
+#tx-currency-chips .opt-chip {
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 32px !important;
+  line-height: 1 !important;
+  padding: 0 13px !important;
+  font-size: 13px !important;
+  font-weight: 550 !important;
+  letter-spacing: -0.1px !important;
+  font-variant-numeric: tabular-nums !important;
+  border-radius: 999px !important;
+  background: var(--fill) !important;
+  color: var(--label) !important;
+  border: 0.5px solid transparent !important;
+  box-shadow: none !important;
+  white-space: nowrap !important;
+}
+#tx-currency-chips .opt-chip.active {
+  background: var(--accent) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html.theme-dark #tx-currency-chips .opt-chip.active {
+  background: color-mix(in srgb, var(--accent) 62%, #0c1220) !important;
+  color: rgba(255, 255, 255, 0.94) !important;
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-system #tx-currency-chips .opt-chip.active {
+    background: color-mix(in srgb, var(--accent) 62%, #0c1220) !important;
+    color: rgba(255, 255, 255, 0.94) !important;
+  }
+}
+.fx-preview {
+  font-size: 12.5px;
+  color: var(--label2);
+  text-align: right;
+  padding: 4px 16px 0;
+  font-variant-numeric: tabular-nums;
+}
+.fx-preview:empty {
+  display: none !important;
+}
+
+/* Cleaner quick category pills — calm Apple spacing, zero harsh shadow */
+#sheet .suggest {
+  gap: 8px !important;
+  margin-top: 2px !important;
+  margin-bottom: 18px !important;
+  justify-content: flex-start !important;
+}
+#sheet .suggest span {
+  height: 34px !important;
+  padding: 0 13px !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  border-radius: 999px !important;
+  border: 0.5px solid transparent !important;
+  box-shadow: none !important;
+}
+#sheet .suggest span.active {
+  box-shadow: none !important;
+  font-weight: 600 !important;
+}
+
+/* Clean, refined primary & secondary sheet chrome */
+#sheet .type-picker {
+  gap: 10px !important;
+  margin-bottom: 16px !important;
+}
+#sheet .type-option {
+  height: 46px !important;
+  font-size: 15.5px !important;
+  font-weight: 580 !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+}
+#sheet .btn-block {
+  height: 50px !important;
+  font-size: 16px !important;
+  font-weight: 620 !important;
+  border-radius: 999px !important;
+  letter-spacing: -0.1px !important;
+  box-shadow: none !important;
+}
+#sheet .sheet-nav .nav-btn.cancel,
+#sheet .sheet-nav .nav-btn.done {
+  box-shadow: none !important;
+  font-size: 15px !important;
+  font-weight: 580 !important;
+}
+
+/* Calm, refined Apple HIG typography & card spacing across Home & Settings */
+.section-header, .set-section-title {
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  letter-spacing: 0.01em !important;
+  color: var(--label2) !important;
+}
+.month-card, .mini-stat {
+  border-radius: 18px !important;
+  box-shadow: none !important;
+}
+.month-card-label, .mini-stat-label {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+.month-card-value, .mini-stat-value {
+  font-weight: 640 !important;
+  letter-spacing: -0.35px !important;
+}
+.group, .set-group {
+  border-radius: 20px !important;
+  box-shadow: none !important;
+}
+
+
+/* ==========================================================================
+   YSBills · iOS App-Launch Corner-Radius Morph Animation
+   Closed: 54px hardware R-angle tucked at the '+' / OCR button.
+   Open:   expands while preserving device R-angle, then settles cleanly to
+           0px full-screen flush edges — just like launching an iOS app.
+   ========================================================================== */
+#sheet, #ocr-sheet {
+  border-radius: 54px !important;
+  overflow: hidden !important;
+  transform: translate3d(0, 0, 0) scale(0.08) !important;
+  opacity: 0 !important;
+  transition:
+    transform 0.28s cubic-bezier(0.36, 0.04, 0.66, 1.00),
+    border-radius 0.26s cubic-bezier(0.36, 0.04, 0.66, 1.00),
+    opacity 0.20s ease-in !important;
+}
+#sheet.show, #ocr-sheet.show {
+  border-radius: 0px !important;
+  transform: translate3d(0, 0, 0) scale(1) !important;
+  opacity: 1 !important;
+  animation: iosAppLaunch 0.42s cubic-bezier(0.20, 1.00, 0.30, 1.00) both !important;
+  transition:
+    transform 0.40s cubic-bezier(0.20, 1.00, 0.30, 1.00),
+    border-radius 0.40s cubic-bezier(0.20, 1.00, 0.30, 1.00),
+    opacity 0.14s ease-out !important;
+}
+@keyframes iosAppLaunch {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.08);
+    border-radius: 54px;
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  68% {
+    border-radius: 48px;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    border-radius: 0px;
+    opacity: 1;
+  }
+}
+
+/* Keep iPad modal centered with static 30px corners */
+@media (min-width: 768px) {
+  html.device-ipad #sheet,
+  html.device-ipad #ocr-sheet {
+    border-radius: 30px !important;
+    animation: none !important;
+    transform: translate3d(-50%, -50%, 0) scale(0.88) !important;
+  }
+  html.device-ipad #sheet.show,
+  html.device-ipad #ocr-sheet.show {
+    border-radius: 30px !important;
+    animation: none !important;
+    transform: translate3d(-50%, -50%, 0) scale(1) !important;
+  }
+}
+
+
+/* ==========================================================================
+   YSBills · Zero-Jank R-Angle Sheet Open & Close (Pure GPU Transform)
+   Fixes stutter caused by per-frame border-radius animation + keyframe conflict:
+   - NO @keyframes fighting transition on close.
+   - NO per-frame border-radius rasterization: stays crisp 48px R-angle while
+     scaling in/out, and cleanly locks to 0px flush ONLY once settled (.settled).
+   ========================================================================== */
+#sheet, #ocr-sheet {
+  border-radius: 48px !important;
+  overflow: hidden !important;
+  animation: none !important;
+  transform: translate3d(0, 0, 0) scale(0.08) !important;
+  opacity: 0 !important;
+  transition:
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  will-change: transform, opacity !important;
+}
+#sheet.show, #ocr-sheet.show {
+  border-radius: 48px !important;
+  animation: none !important;
+  transform: translate3d(0, 0, 0) scale(1) !important;
+  opacity: 1 !important;
+  transition:
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.14s ease-out !important;
+}
+/* Once fully landed, snap instantaneously to 0px full-screen (0ms animation cost) */
+#sheet.show.settled, #ocr-sheet.show.settled {
+  border-radius: 0px !important;
+}
+/* Kill sheen pseudo-element animation overhead for locked 60/120fps */
+#sheet::after, #ocr-sheet::after,
+#sheet.show::after, #ocr-sheet.show::after {
+  animation: none !important;
+  opacity: 0 !important;
+  display: none !important;
+}
+
+@media (min-width: 768px) {
+  html.device-ipad #sheet,
+  html.device-ipad #ocr-sheet,
+  html.device-ipad #sheet.show,
+  html.device-ipad #ocr-sheet.show,
+  html.device-ipad #sheet.show.settled,
+  html.device-ipad #ocr-sheet.show.settled {
+    border-radius: 30px !important;
+  }
+}
+
+/* ===== iOS 27 Search Focus Mode (Pure GPU Compositor) ===== */
+.search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-bottom: 12px;
+  position: relative;
+}
+.search-field-box {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--label3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 2;
+  transition: color 0.18s ease;
+}
+body.search-active .search-icon {
+  color: var(--accent);
+}
+.search-input {
+  width: 100%;
+  padding-left: 36px !important;
+  padding-right: 36px !important;
+  font-size: 16px !important;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.search-input::-webkit-search-cancel-button,
+.search-input::-webkit-search-decoration,
+.search-input::-webkit-search-results-button,
+.search-input::-webkit-search-results-decoration {
+  display: none;
+  -webkit-appearance: none;
+}
+.search-clear {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: var(--label3);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) scale(0.72);
+  transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.search-wrap.has-value .search-clear {
+  opacity: 0.78;
+  pointer-events: auto;
+  transform: translateY(-50%) scale(1);
+}
+.search-clear:active {
+  opacity: 1;
+  transform: translateY(-50%) scale(0.9);
+}
+.search-cancel {
+  flex: 0 0 auto;
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
+  padding: 0;
+  margin-left: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: none;
+  transform: translate3d(8px, 0, 0);
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.18s ease,
+              margin-left 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+body.search-active .search-cancel {
+  width: 44px;
+  opacity: 1;
+  margin-left: 8px;
+  padding: 6px 2px;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+}
+.search-cancel:active {
+  opacity: 0.55;
+}
+
+/* Drop blur & animate floating Dock / FAB / Exit button on GPU only */
+body.search-active .dock-wrap,
+body.search-active #ysb-native-exit {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translate3d(0, 18px, 0) scale(0.95) !important;
+  transition: opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+body.search-active .dock,
+body.search-active .fab-secondary,
+body.search-active #page-home .nav,
+body.search-active #page-home .nav.scrolled {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Pure compositor layer animation during search transition — zero height/margin reflow */
+@media (max-width: 767px) {
+  body.search-animating #page-home .nav,
+  body.search-animating #page-home .home-side-stats,
+  body.search-animating #page-home .home-side-list {
+    will-change: transform, opacity;
+  }
+  /* Final settled state once the GPU animation has completed (pixel-matched swap) */
+  body.search-settled #page-home .nav,
+  body.search-settled #page-home .home-side-stats {
+    display: none !important;
+  }
+  body.search-settled #page-home .scroll {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 10px) !important;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 28px) !important;
+  }
+  body.search-settled #page-home .home-side-list > .section {
+    margin-top: 0 !important;
+  }
+  body.search-settled #page-home .home-side-list > .section > .section-header {
+    margin-bottom: 6px !important;
+    padding: 0 2px !important;
+  }
+  body.search-settled .search-wrap,
+  body.search-settled .period-bar,
+  body.search-settled .segmented,
+  body.search-settled .chips {
+    margin-bottom: 8px !important;
+  }
+}
+
+html.theme-dark .search-clear {
+  background: rgba(235, 235, 245, 0.36);
+  color: #1c1c1e;
+}
+html.theme-dark .search-cancel {
+  color: var(--accent-light, #5aa6ff);
+}
+@media (prefers-color-scheme: dark) {
+  html.theme-system .search-clear {
+    background: rgba(235, 235, 245, 0.36);
+    color: #1c1c1e;
+  }
+  html.theme-system .search-cancel {
+    color: var(--accent-light, #5aa6ff);
   }
 }
 </style>
@@ -1670,6 +4772,8 @@ body.sheet-open .dock-wrap { pointer-events: none; }
   </div>
 </header>
 <div class="scroll" id="scroll">
+<div class="home-grid">
+<div class="home-side-stats">
   <div class="hero" id="hero">
     <div class="hero-label">当前结余</div>
     <div class="hero-balance pos" id="s-balance">0.00</div>
@@ -1724,15 +4828,20 @@ body.sheet-open .dock-wrap { pointer-events: none; }
     <div class="section-header">分类占比</div>
     <div class="group" id="top-cats"></div>
   </div>
-  <div class="section">
+  </div><!-- /home-side-stats -->
+<div class="home-side-list">
+<div class="section">
     <div class="section-header">
       <span>最近记录</span>
       <span class="section-count" id="list-count"></span>
     </div>
-    <div class="search-wrap">
-      <span class="search-icon">⌕</span>
-      <input class="search-input" id="search" type="search" placeholder="搜索分类或备注" enterkeyhint="search" oninput="onSearch(this.value)">
-      <button class="search-clear" id="search-clear" onclick="clearSearch()">×</button>
+    <div class="search-wrap" id="search-wrap">
+      <div class="search-field-box">
+        <span class="search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7.5"/><line x1="20.5" y1="20.5" x2="16.4" y2="16.4"/></svg></span>
+        <input class="search-input" id="search" type="search" placeholder="搜索分类或备注" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" onfocus="enterSearch()" onblur="handleSearchBlur()" onkeydown="handleSearchKey(event)" oninput="onSearch(this.value)">
+        <button type="button" class="search-clear" id="search-clear" aria-label="清除搜索" onmousedown="event.preventDefault()" ontouchstart="event.preventDefault()" onclick="clearSearch()">×</button>
+      </div>
+      <button type="button" class="search-cancel" id="search-cancel" onmousedown="event.preventDefault()" onclick="exitSearch()">取消</button>
     </div>
     <div class="period-bar" id="period-bar">
       <button class="period-chip active" data-p="all" onclick="setPeriod('all', this)">全部时间</button>
@@ -1750,6 +4859,8 @@ body.sheet-open .dock-wrap { pointer-events: none; }
     <div class="chips" id="cat-bar"></div>
     <div class="group" id="bill-list"><div class="loading">加载中…</div></div>
   </div>
+</div><!-- /home-side-list -->
+</div><!-- /home-grid -->
 </div>
 </div>
 
@@ -1775,7 +4886,7 @@ body.sheet-open .dock-wrap { pointer-events: none; }
       <div class="set-group">
         <div class="set-row" onclick="openSetPage('appearance')">
           <div class="set-icon blue">Aa</div>
-          <div class="set-body"><div class="set-title">外观</div><div class="set-sub">主题 · 强调色</div></div>
+          <div class="set-body"><div class="set-title">外观</div><div class="set-sub">主题 · 液态玻璃 · 强调色</div></div>
           <span class="set-chevron">›</span>
         </div>
         <div class="set-row" onclick="openSetPage('accounting')">
@@ -1839,6 +4950,34 @@ body.sheet-open .dock-wrap { pointer-events: none; }
         </div>
         <div class="set-row static" style="padding-top:0;padding-bottom:14px">
           <div class="opt-chips" id="theme-chips" style="width:100%"></div>
+        </div>
+      </div>
+    </div>
+    <div class="set-section">
+      <div class="set-section-title">液态玻璃</div>
+      <div class="set-group">
+        <div class="set-row static">
+          <div class="set-icon blue">◈</div>
+          <div class="set-body">
+            <div class="set-title">玻璃质感</div>
+            <div class="set-sub" id="glass-level-desc">标准 · iOS 27 默认</div>
+          </div>
+          <span class="set-value" id="glass-level-val">50%</span>
+        </div>
+        <div class="set-row static" style="padding-top:0;padding-bottom:16px">
+          <div class="glass-slider-wrap">
+            <div class="glass-slider-labels">
+              <span>清透</span>
+              <span>标准</span>
+              <span>磨砂</span>
+            </div>
+            <input type="range" class="glass-slider" id="glass-slider" min="0" max="100" step="5" value="50"
+              oninput="previewGlassLevel(this.value)" onchange="setSetting('glass_level', Number(this.value))">
+            <div class="glass-preview-bar">
+              <span>控制层预览</span>
+              <span class="glass-preview-pill">Liquid Glass</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -2199,14 +5338,19 @@ ysbills help</pre>
         <div class="form-label">金额</div>
         <input class="form-field" type="number" id="f-amount" placeholder="0.00" inputmode="decimal" step="0.01" oninput="updateFxPreview()">
       </div>
-      <div class="form-row" style="flex-wrap:wrap;min-height:auto;padding-bottom:10px">
-        <div class="form-label" style="padding-top:10px">币种</div>
-        <div class="opt-chips" id="tx-currency-chips" style="flex:1;justify-content:flex-end;padding:6px 0 0"></div>
-        <div id="fx-preview" style="width:100%;text-align:right;font-size:13px;color:var(--label2);padding:4px 0 0"></div>
+      <div class="form-row currency-row">
+        <div class="currency-head">
+          <div class="form-label">币种</div>
+          <div class="currency-current" id="tx-currency-label">¥ CNY</div>
+        </div>
+        <div class="currency-strip-wrap">
+          <div class="opt-chips" id="tx-currency-chips"></div>
+        </div>
+        <div id="fx-preview" class="fx-preview"></div>
       </div>
       <div class="form-row">
         <div class="form-label">分类</div>
-        <input class="form-field" type="text" id="f-category" placeholder="必填" list="cat-list">
+        <input class="form-field" type="text" id="f-category" placeholder="必填" list="cat-list" oninput="syncCatSuggActive()">
         <datalist id="cat-list"></datalist>
       </div>
       <div class="form-row">
@@ -2281,6 +5425,43 @@ ysbills help</pre>
 </div>
 
 <script>
+
+/* 设备识别：iPhone / iPad */
+function detectDevice() {
+  var ua = navigator.userAgent || '';
+  var platform = navigator.platform || '';
+  var maxTouch = navigator.maxTouchPoints || 0;
+  // iPadOS 13+ 桌面 UA，用触控点数区分
+  var isIPad = /iPad/.test(ua) ||
+    (platform === 'MacIntel' && maxTouch > 1) ||
+    (/Macintosh/.test(ua) && maxTouch > 1);
+  var isIPhone = /iPhone|iPod/.test(ua) && !isIPad;
+  // 回退：大屏触控视为平板
+  if (!isIPad && !isIPhone && maxTouch > 0 && Math.min(screen.width, screen.height) >= 768) {
+    isIPad = true;
+  }
+  var root = document.documentElement;
+  root.classList.remove('device-ipad', 'device-phone');
+  root.classList.add(isIPad ? 'device-ipad' : 'device-phone');
+  root.dataset.device = isIPad ? 'ipad' : 'iphone';
+  return isIPad ? 'ipad' : 'iphone';
+}
+detectDevice();
+
+// 可选：请求隐藏 a-Shell 导航栏（服务端默认关闭，避免闪退）
+function requestHideChrome() {
+  try { api('/chrome/hide'); } catch (e) {}
+}
+
+window.addEventListener('orientationchange', function() {
+  setTimeout(detectDevice, 300);
+});
+window.addEventListener('resize', function() {
+  // 旋转后可能变化
+  clearTimeout(window._devResizeT);
+  window._devResizeT = setTimeout(detectDevice, 200);
+});
+
 const API = location.pathname.replace(/\/?$/, '') + '/api';
 const CAT_ICONS = {
   '餐饮':'🍜','吃饭':'🍜','美食':'🍜','交通':'🚗','打车':'🚕','地铁':'🚇',
@@ -2370,12 +5551,19 @@ function updateFxPreview() {
 }
 function renderTxCurrencyChips() {
   const el = document.getElementById('tx-currency-chips');
+  const lbl = document.getElementById('tx-currency-label');
+  const meta = currencyMeta[txCurrency];
+  if (lbl) {
+    lbl.textContent = meta ? (meta.symbol + ' ' + txCurrency + ' · ' + meta.name) : txCurrency;
+  }
   if (!el) return;
   const codes = Object.keys(currencyMeta).length ? Object.keys(currencyMeta) : ['CNY','USD','EUR','GBP','JPY','HKD'];
-  el.innerHTML = codes.map(c =>
-    '<button type="button" class="opt-chip' + (txCurrency === c ? ' active' : '') +
-    '" onclick="setTxCurrency(\'' + c + '\')">' + (currencyMeta[c] ? currencyMeta[c].symbol + c : c) + '</button>'
-  ).join('');
+  el.innerHTML = codes.map(c => {
+    const m = currencyMeta[c];
+    const txt = m ? (m.symbol + ' ' + c) : c;
+    return '<button type="button" class="opt-chip' + (txCurrency === c ? ' active' : '') +
+      '" onclick="setTxCurrency(\'' + c + '\')">' + txt + '</button>';
+  }).join('');
 }
 function setTxCurrency(c) {
   txCurrency = c;
@@ -2406,7 +5594,14 @@ function toast(msg, actionLabel, actionFn) {
     const btn = document.createElement('button');
     btn.className = 'toast-action';
     btn.textContent = actionLabel;
-    btn.onclick = (e) => { e.stopPropagation(); actionFn(); t.classList.remove('show'); };
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      if (btn.disabled) return;
+      btn.disabled = true;
+      clearTimeout(t._timer);
+      t.classList.remove('show');
+      actionFn();
+    };
     t.appendChild(btn);
   }
   t.classList.add('show');
@@ -2465,6 +5660,32 @@ function applyAccent(accentId) {
   root.setAttribute('data-accent', a.id);
 }
 
+function applyGlassLevel(level) {
+  const v = Math.max(0, Math.min(100, Number(level == null ? 50 : level)));
+  const t = v / 100; // 0 = clear, 0.5 = default, 1 = tinted/frosted
+  const root = document.documentElement;
+  const alpha = (0.48 + t * 0.44).toFixed(2);         // 0.48 .. 0.92
+  const alphaStrong = (0.66 + t * 0.30).toFixed(2);   // 0.66 .. 0.96
+  const blur = Math.round(14 + t * 24) + 'px';        // 14px .. 38px
+  const sat = Math.round(165 + t * 55) + '%';         // 165% .. 220%
+  root.style.setProperty('--lg-alpha', alpha);
+  root.style.setProperty('--lg-alpha-strong', alphaStrong);
+  root.style.setProperty('--lg-blur', blur);
+  root.style.setProperty('--lg-sat', sat);
+  const valEl = document.getElementById('glass-level-val');
+  const descEl = document.getElementById('glass-level-desc');
+  const sliderEl = document.getElementById('glass-slider');
+  if (valEl) valEl.textContent = v + '%';
+  if (sliderEl && Number(sliderEl.value) !== v) sliderEl.value = v;
+  if (descEl) {
+    descEl.textContent = v <= 25 ? '清透 · 更通透' : (v >= 75 ? '磨砂 · 更柔和易读' : '标准 · iOS 27 默认');
+  }
+}
+
+function previewGlassLevel(v) {
+  applyGlassLevel(v);
+}
+
 function animateNumber(el, from, to, duration) {
   const start = performance.now();
   const diff = to - from;
@@ -2492,6 +5713,7 @@ function toggleGuide(id) {
 }
 
 function renderSettingsUI() {
+  applyGlassLevel(settings.glass_level != null ? settings.glass_level : 50);
   // theme chips
   document.getElementById('theme-chips').innerHTML = THEMES.map(t =>
     '<button class="opt-chip' + (settings.theme === t.id ? ' active' : '') +
@@ -2540,7 +5762,7 @@ function renderSettingsUI() {
   document.getElementById('set-count').textContent = (stats.count || 0) + ' 笔';
   document.getElementById('set-version').textContent = settings._version || '1.5.0';
   document.getElementById('set-env').textContent =
-    (navigator.userAgent.includes('a-Shell') || true) ? 'a-Shell / Web' : 'Web';
+    ((navigator.userAgent.includes('a-Shell') || true) ? 'a-Shell' : 'Web') + ' · ' + ((document.documentElement.dataset.device === 'ipad') ? 'iPad' : 'iPhone');
   const sortEl = document.getElementById('sort-chips');
   if (sortEl) {
     sortEl.innerHTML = SORTS.map(s =>
@@ -2568,6 +5790,7 @@ async function setSetting(key, value) {
       settings = res.settings || settings;
       if (key === 'theme') applyTheme(settings.theme);
       if (key === 'accent') applyAccent(settings.accent || 'blue');
+      if (key === 'glass_level') applyGlassLevel(settings.glass_level != null ? settings.glass_level : 50);
       if (res.rates) ratesInfo = res.rates;
       renderSettingsUI();
       if (key === 'currency' || key === 'sort_by' || key === 'month_budget' || key === 'base_currency' || key === 'accent') {
@@ -2608,7 +5831,175 @@ async function confirmClear() {
     const res = await api('/clear', { method: 'POST' });
     if (res.ok) {
       toast('已清空 ' + (res.deleted || 0) + ' 条');
-      await load(true);
+      await 
+/* Unified Swipe-Back Navigation Engine (a-Shell WKWebView tested pattern)
+   - Single gesture handler (no competing touch listeners).
+   - Uses inline style.setProperty('transform', ..., 'important') so NO CSS rule can block it.
+   - Lazy lookup for #swipe-back-pill (always resolves after DOM is parsed).
+   - Supports left-edge, center, AND right-side right-swipe to go back on:
+     '记一笔' (#sheet), '识图记账' (#ocr-sheet), Settings subpages, and Settings root. */
+(function initUnifiedSwipeBack() {
+  var startX = 0, startY = 0, lastX = 0, startT = 0;
+  var tracking = false, locked = false, busy = false;
+  var targetType = '', targetEl = null;
+
+  function getPill() {
+    return document.getElementById('swipe-back-pill');
+  }
+
+  function isExcluded(el) {
+    if (!el || !el.closest) return false;
+    return !!el.closest('input, textarea, select, .glass-slider, #tx-currency-chips, .chips, .period-bar');
+  }
+
+  function resolveTarget() {
+    var sheet = document.getElementById('sheet');
+    if (sheet && sheet.classList.contains('show')) {
+      return { type: 'sheet', el: sheet };
+    }
+    var ocrSheet = document.getElementById('ocr-sheet');
+    if (ocrSheet && ocrSheet.classList.contains('show')) {
+      return { type: 'ocr', el: ocrSheet };
+    }
+    var sp = document.getElementById('page-settings');
+    if (sp && (sp.classList.contains('active') || (typeof currentPage !== 'undefined' && currentPage === 'settings'))) {
+      var activeSub = sp.querySelector('.set-subpage.active');
+      if (activeSub && activeSub.id !== 'set-root') {
+        return { type: 'set-sub', el: activeSub };
+      }
+      return { type: 'settings-root', el: sp };
+    }
+    return null;
+  }
+
+  function setTx(el, tx, important) {
+    if (!el) return;
+    if (tx === null) {
+      el.style.removeProperty('transform');
+      el.style.removeProperty('-webkit-transform');
+      el.style.removeProperty('transition');
+      el.style.removeProperty('--swipe-tx');
+      return;
+    }
+    if (important) {
+      el.style.setProperty('transform', tx, 'important');
+      el.style.setProperty('-webkit-transform', tx, 'important');
+    } else {
+      el.style.setProperty('transform', tx);
+      el.style.setProperty('-webkit-transform', tx);
+    }
+  }
+
+  function hidePill() {
+    var pill = getPill();
+    if (!pill) return;
+    pill.classList.remove('visible');
+    pill.style.opacity = '0';
+    pill.style.transform = 'translate3d(-16px, -50%, 0) scale(0.8)';
+  }
+
+  window.addEventListener('touchstart', function(e) {
+    if (busy || !e.touches || e.touches.length !== 1) return;
+    if (isExcluded(e.target)) return;
+    var target = resolveTarget();
+    if (!target) return;
+    var t = e.touches[0];
+    startX = t.clientX;
+    startY = t.clientY;
+    lastX = startX;
+    startT = Date.now();
+    targetType = target.type;
+    targetEl = target.el;
+    tracking = true;
+    locked = false;
+  }, { passive: true, capture: true });
+
+  window.addEventListener('touchmove', function(e) {
+    if (!tracking || !targetEl || !e.touches || !e.touches.length) return;
+    var t = e.touches[0];
+    var dx = t.clientX - startX;
+    var dy = t.clientY - startY;
+    lastX = t.clientX;
+
+    if (!locked) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+        tracking = false;
+        return;
+      }
+      if (dx >= 10 && dx > Math.abs(dy) * 1.25) {
+        locked = true;
+        targetEl.style.setProperty('transition', 'none', 'important');
+        targetEl.classList.add('swipe-dragging');
+      } else {
+        return;
+      }
+    }
+
+    if (e.cancelable) e.preventDefault();
+
+    var moveX = Math.max(0, dx);
+    setTx(targetEl, 'translate3d(' + moveX.toFixed(1) + 'px, 0, 0)', true);
+
+    var pill = getPill();
+    if (pill) {
+      var p = Math.min(1, moveX / 84);
+      pill.classList.add('visible');
+      pill.style.opacity = (0.35 + p * 0.65).toFixed(2);
+      pill.style.transform = 'translate3d(' + (-10 + p * 22).toFixed(1) + 'px, -50%, 0) scale(' + (0.82 + p * 0.22).toFixed(2) + ')';
+    }
+  }, { passive: false, capture: true });
+
+  function finishSwipe() {
+    if (!tracking) return;
+    tracking = false;
+    var el = targetEl;
+    var type = targetType;
+    targetEl = null;
+    if (!locked || !el) {
+      hidePill();
+      return;
+    }
+    locked = false;
+    var dx = Math.max(0, lastX - startX);
+    var dt = Math.max(1, Date.now() - startT);
+    var vx = dx / dt;
+    var w = window.innerWidth || 390;
+    var shouldBack = dx > Math.min(82, w * 0.22) || (dx > 36 && vx > 0.30);
+    hidePill();
+    busy = true;
+    el.style.setProperty('transition', 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)', 'important');
+
+    if (shouldBack) {
+      setTx(el, 'translate3d(' + w + 'px, 0, 0)', true);
+      setTimeout(function() {
+        el.classList.remove('swipe-dragging');
+        setTx(el, null, false);
+        if (type === 'sheet') {
+          closeSheet();
+        } else if (type === 'ocr') {
+          closeOcr();
+        } else if (type === 'set-sub') {
+          closeSetPage();
+        } else if (type === 'settings-root') {
+          showPage('home');
+        }
+        busy = false;
+      }, 220);
+    } else {
+      setTx(el, 'translate3d(0px, 0, 0)', true);
+      setTimeout(function() {
+        el.classList.remove('swipe-dragging');
+        setTx(el, null, false);
+        busy = false;
+      }, 220);
+    }
+  }
+
+  window.addEventListener('touchend', finishSwipe, { passive: true, capture: true });
+  window.addEventListener('touchcancel', finishSwipe, { passive: true, capture: true });
+})();
+
+load(true);
       renderSettingsUI();
     } else toast(res.message || '失败');
   } catch (e) { toast('网络错误'); }
@@ -2641,6 +6032,8 @@ function openSetPage(id) {
   pages.forEach(function(el) { el.classList.remove('active'); });
   const target = document.getElementById('set-' + id);
   if (!target) return;
+  target.classList.remove('pop-back');
+  void target.offsetWidth;
   target.classList.add('active');
   currentSetPage = id;
   if (setPageStack[setPageStack.length - 1] !== id) setPageStack.push(id);
@@ -2657,7 +6050,11 @@ function closeSetPage() {
   const pages = document.querySelectorAll('.set-subpage');
   pages.forEach(function(el) { el.classList.remove('active'); });
   const target = document.getElementById('set-' + back);
-  if (target) target.classList.add('active');
+  if (target) {
+    target.classList.remove('pop-back');
+    void target.offsetWidth;
+    target.classList.add('active', 'pop-back');
+  }
   currentSetPage = back;
   applySetHeader(back);
   const sc = document.getElementById('settings-scroll');
@@ -2688,17 +6085,32 @@ function applySetHeader(id) {
 
 
 function moveDockThumb(name) {
+  const dock = document.getElementById('dock');
   const thumb = document.getElementById('dock-thumb');
-  if (!thumb) return;
-  // 每项宽 56 + gap 4 = 60；仅改 translate3d，交给 CSS transition（避免 animation 冲突）
-  const index = name === 'settings' ? 1 : 0;
-  const x = index * 60;
-  thumb.style.webkitTransform = 'translate3d(' + x + 'px,0,0)';
-  thumb.style.transform = 'translate3d(' + x + 'px,0,0)';
+  const tab = document.getElementById(name === 'settings' ? 'tab-settings' : 'tab-list');
+  if (!dock || !thumb || !tab) return;
+
+  // Measure the real positions after CSS layout instead of assuming that
+  // --dock-slot, gap and padding add up to the same values on every device.
+  const x = tab.offsetLeft - thumb.offsetLeft;
+  const width = tab.getBoundingClientRect().width;
+  thumb.style.width = width + 'px';
+  thumb.style.webkitTransform = 'translate3d(' + x + 'px,0,0) scaleX(1.06)';
+  thumb.style.transform = 'translate3d(' + x + 'px,0,0) scaleX(1.06)';
+  clearTimeout(window._dockThumbStretchT);
+  window._dockThumbStretchT = setTimeout(function() {
+    thumb.style.webkitTransform = 'translate3d(' + x + 'px,0,0) scaleX(1)';
+    thumb.style.transform = 'translate3d(' + x + 'px,0,0) scaleX(1)';
+  }, 150);
 }
 
+let _pageSwitching = false;
 function showPage(name) {
   if (name === currentPage) return;
+  // 不长时间锁死输入：可立刻再点另一侧（interruptible）
+  if (_pageSwitching) return;
+  _pageSwitching = true;
+  setTimeout(function(){ _pageSwitching = false; }, 180);
   const prev = currentPage;
   const goingSettings = name === 'settings';
   const home = document.getElementById('page-home');
@@ -2710,18 +6122,18 @@ function showPage(name) {
   fromEl.classList.remove('active', 'enter-left', 'enter-right', 'leave-left', 'leave-right', 'page-settings-anim');
   fromEl.classList.add(goingSettings ? 'leave-left' : 'leave-right');
 
-  // Dock 状态 + 滑块
+  // Dock：与点击同帧更新，滑块用 CSS transition 平滑跟过去
   document.getElementById('tab-list').classList.toggle('active', name === 'home');
   document.getElementById('tab-settings').classList.toggle('active', name === 'settings');
-  // 下一帧再移动滑块，避免与页面切换同帧抢合成
-  requestAnimationFrame(function() { moveDockThumb(name); });
+  moveDockThumb(name);
   const activeTab = document.getElementById(name === 'home' ? 'tab-list' : 'tab-settings');
   if (activeTab) {
     activeTab.classList.remove('tap-pulse');
-    requestAnimationFrame(function() { activeTab.classList.add('tap-pulse'); });
+    void activeTab.offsetWidth;
+    activeTab.classList.add('tap-pulse');
   }
 
-  // 入场
+  // 入场（与 leave 动画 300ms 对齐）
   setTimeout(() => {
     fromEl.classList.remove('leave-left', 'leave-right');
     fromEl.classList.remove('active');
@@ -2744,7 +6156,7 @@ function showPage(name) {
     }
     currentPage = name;
     window.scrollTo(0, 0);
-  }, 160);
+  }, 210);
 
   closeSheet();
 }
@@ -2768,6 +6180,7 @@ async function load(animate) {
       settings = data.settings;
       applyTheme(settings.theme);
       applyAccent(settings.accent || 'blue');
+      applyGlassLevel(settings.glass_level != null ? settings.glass_level : 50);
     }
     if (data.rates) ratesInfo = data.rates;
     if (data.currency_meta) currencyMeta = data.currency_meta;
@@ -2936,8 +6349,9 @@ function render(doAnim) {
   const defaults = settings.quick_categories || ['餐饮','交通','学习','购物','住房','娱乐','工资','红包','日用','医疗'];
   const all = [...new Set([...defaults, ...categories])];
   document.getElementById('cat-sugg').innerHTML = all.map(c =>
-    '<span onclick="pickCat(\'' + esc(c) + '\')">' + catIcon(c) + ' ' + esc(c) + '</span>'
+    '<span data-cat="' + esc(c) + '" onclick="pickCat(\'' + esc(c) + '\')">' + catIcon(c) + ' ' + esc(c) + '</span>'
   ).join('');
+  syncCatSuggActive();
   document.getElementById('cat-list').innerHTML = all.map(c => '<option value="' + esc(c) + '">').join('');
 
   const filtered = getFiltered();
@@ -2996,34 +6410,298 @@ function esc(s) {
 }
 
 function setPeriod(p, el) {
+  keepSearchAlive();
   currentPeriod = p;
   document.querySelectorAll('.period-chip').forEach(b => b.classList.remove('active'));
   if (el) el.classList.add('active');
   render(true);
 }
 
+function moveSegThumb(el) {
+  var thumb = document.getElementById('seg-thumb');
+  var seg = document.getElementById('segmented');
+  if (!thumb || !seg || !el) return;
+  var x = el.offsetLeft - 3;
+  var width = el.getBoundingClientRect().width;
+  thumb.style.width = width + 'px';
+  thumb.style.webkitTransform = 'translate3d(' + x + 'px,0,0) scaleX(1.06)';
+  thumb.style.transform = 'translate3d(' + x + 'px,0,0) scaleX(1.06)';
+  clearTimeout(window._segThumbStretchT);
+  window._segThumbStretchT = setTimeout(function() {
+    thumb.style.webkitTransform = 'translate3d(' + x + 'px,0,0) scaleX(1)';
+    thumb.style.transform = 'translate3d(' + x + 'px,0,0) scaleX(1)';
+  }, 150);
+}
 function setFilter(f, el) {
+  keepSearchAlive();
   currentFilter = f;
   document.querySelectorAll('.segmented button').forEach(b => b.classList.remove('active'));
   el.classList.add('active');
-  const i = parseInt(el.dataset.i || 0, 10);
-  document.getElementById('seg-thumb').style.transform = 'translateX(' + (i * 100) + '%)';
+  moveSegThumb(el);
   render(true);
 }
 function setCat(c, el) {
+  keepSearchAlive();
   currentCat = c;
   document.querySelectorAll('.chips .chip').forEach(b => b.classList.remove('active'));
   el.classList.add('active');
   render(true);
 }
 let _searchTimer = null;
+let _searchAnimTimer = null;
+let _preSearchScrollTop = 0;
+let _searchWasActive = false;
+let _searchKeepAliveUntil = 0;
+
+function keepSearchAlive() {
+  if (document.body.classList.contains('search-active')) {
+    _searchKeepAliveUntil = Date.now() + 600;
+  }
+}
+
+(function bindSearchKeepAlive() {
+  const onDown = function(e) {
+    if (!document.body.classList.contains('search-active')) return;
+    if (e.target && e.target.closest && e.target.closest('#search-wrap, #period-bar, #segmented, #cat-bar, #bill-list')) {
+      keepSearchAlive();
+    }
+  };
+  document.addEventListener('pointerdown', onDown, true);
+  document.addEventListener('touchstart', onDown, true);
+  document.addEventListener('mousedown', onDown, true);
+})();
+
+function syncSearchClearUI(val) {
+  const wrap = document.getElementById('search-wrap');
+  if (!wrap) return;
+  wrap.classList.toggle('has-value', !!(val && val.length > 0));
+}
+
+function _setSearchHeaderTitle(label) {
+  const titleEl = document.querySelector('#page-home .home-side-list > .section > .section-header > span:first-child');
+  if (titleEl && titleEl.textContent !== label) titleEl.textContent = label;
+}
+
+function _syncSegThumbSoon() {
+  if (typeof moveSegThumb === 'function') {
+    moveSegThumb(document.querySelector('#segmented button.active'));
+  }
+}
+
+function _clearSearchInlineStyles() {
+  const nav = document.querySelector('#page-home .nav');
+  const stats = document.querySelector('#page-home .home-side-stats');
+  const list = document.querySelector('#page-home .home-side-list');
+  [nav, stats, list].forEach(el => {
+    if (!el) return;
+    el.style.transition = '';
+    el.style.transform = '';
+    el.style.opacity = '';
+  });
+}
+
+function enterSearch() {
+  if (document.body.classList.contains('search-active')) {
+    const inp = document.getElementById('search');
+    syncSearchClearUI(inp ? inp.value : '');
+    return;
+  }
+  clearTimeout(_searchAnimTimer);
+  _searchWasActive = true;
+  _preSearchScrollTop = document.documentElement.scrollTop || document.body.scrollTop || window.scrollY || 0;
+  document.body.classList.add('search-active');
+  const inp = document.getElementById('search');
+  syncSearchClearUI(inp ? inp.value : '');
+  _setSearchHeaderTitle('搜索结果');
+
+  if (window.innerWidth > 767) return;
+
+  const nav = document.querySelector('#page-home .nav');
+  const stats = document.querySelector('#page-home .home-side-stats');
+  const list = document.querySelector('#page-home .home-side-list');
+  const sectionHdr = document.querySelector('#page-home .home-side-list > .section > .section-header');
+
+  // Measure distance to bring the section header right under safe-area top
+  const safeTop = (nav && parseFloat(getComputedStyle(nav).paddingTop)) || 0;
+  const anchorEl = sectionHdr || list;
+  const dy = anchorEl ? Math.max(0, anchorEl.getBoundingClientRect().top - (safeTop + 10)) : 0;
+
+  document.body.classList.add('search-animating');
+  // Snap start frame with no transition (pure GPU layers)
+  [nav, stats, list].forEach(el => {
+    if (!el) return;
+    el.style.transition = 'none';
+    el.style.transform = 'translate3d(0, 0, 0)';
+    el.style.opacity = '1';
+  });
+  if (list) void list.offsetHeight;
+
+  const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  requestAnimationFrame(() => {
+    if (nav) {
+      nav.style.transition = `transform 0.24s ${ease}, opacity 0.16s ease`;
+      nav.style.transform = 'translate3d(0, -16px, 0)';
+      nav.style.opacity = '0';
+    }
+    if (stats) {
+      stats.style.transition = `transform 0.26s ${ease}, opacity 0.18s ease`;
+      stats.style.transform = 'translate3d(0, -22px, 0)';
+      stats.style.opacity = '0';
+    }
+    if (list) {
+      list.style.transition = `transform 0.26s ${ease}`;
+      list.style.transform = `translate3d(0, -${dy.toFixed(1)}px, 0)`;
+    }
+  });
+
+  // After GPU animation lands, swap invisibly to settled static layout (zero jump)
+  _searchAnimTimer = setTimeout(() => {
+    if (!document.body.classList.contains('search-active')) return;
+    if (list) list.style.transition = 'none';
+    document.body.classList.add('search-settled');
+    document.body.classList.remove('search-animating');
+    _clearSearchInlineStyles();
+    window.scrollTo(0, 0);
+    _syncSegThumbSoon();
+  }, 270);
+}
+
+function exitSearch() {
+  clearTimeout(_searchTimer);
+  clearTimeout(_searchAnimTimer);
+  const inp = document.getElementById('search');
+  const hadQuery = !!(searchQ || (inp && inp.value));
+  if (inp) {
+    inp.value = '';
+    inp.blur();
+  }
+  searchQ = '';
+  syncSearchClearUI('');
+  _setSearchHeaderTitle('最近记录');
+  const restoreY = _preSearchScrollTop || 0;
+  _searchWasActive = false;
+
+  if (hadQuery) render(false);
+
+  if (window.innerWidth > 767) {
+    document.body.classList.remove('search-active', 'search-settled', 'search-animating');
+    _clearSearchInlineStyles();
+    return;
+  }
+
+  const nav = document.querySelector('#page-home .nav');
+  const stats = document.querySelector('#page-home .home-side-stats');
+  const list = document.querySelector('#page-home .home-side-list');
+  const sectionHdr = document.querySelector('#page-home .home-side-list > .section > .section-header');
+
+  // If already in settled state, prepare FLIP reverse before removing display:none
+  const wasSettled = document.body.classList.contains('search-settled');
+  const startTop = sectionHdr ? sectionHdr.getBoundingClientRect().top : 0;
+
+  document.body.classList.add('search-animating');
+  document.body.classList.remove('search-settled');
+  document.body.classList.remove('search-active');
+
+  if (wasSettled) {
+    window.scrollTo(0, restoreY);
+    const endTop = sectionHdr ? sectionHdr.getBoundingClientRect().top : 0;
+    const dy = endTop - startTop;
+    [nav, stats, list].forEach(el => {
+      if (!el) return;
+      el.style.transition = 'none';
+    });
+    if (nav) {
+      nav.style.transform = 'translate3d(0, -16px, 0)';
+      nav.style.opacity = '0';
+    }
+    if (stats) {
+      stats.style.transform = 'translate3d(0, -22px, 0)';
+      stats.style.opacity = '0';
+    }
+    if (list) {
+      list.style.transform = `translate3d(0, -${dy.toFixed(1)}px, 0)`;
+    }
+    if (list) void list.offsetHeight;
+  }
+
+  const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  requestAnimationFrame(() => {
+    if (nav) {
+      nav.style.transition = `transform 0.28s ${ease}, opacity 0.22s ease`;
+      nav.style.transform = 'translate3d(0, 0, 0)';
+      nav.style.opacity = '1';
+    }
+    if (stats) {
+      stats.style.transition = `transform 0.28s ${ease}, opacity 0.22s ease`;
+      stats.style.transform = 'translate3d(0, 0, 0)';
+      stats.style.opacity = '1';
+    }
+    if (list) {
+      list.style.transition = `transform 0.28s ${ease}`;
+      list.style.transform = 'translate3d(0, 0, 0)';
+    }
+  });
+
+  _searchAnimTimer = setTimeout(() => {
+    document.body.classList.remove('search-animating');
+    _clearSearchInlineStyles();
+    _syncSegThumbSoon();
+  }, 300);
+}
+
+function handleSearchBlur() {
+  setTimeout(() => {
+    const inp = document.getElementById('search');
+    if (document.activeElement === inp) return;
+    if (Date.now() < _searchKeepAliveUntil) return;
+    if (!searchQ && (!inp || !inp.value.trim()) && document.body.classList.contains('search-active')) {
+      exitSearch();
+    }
+  }, 120);
+}
+
+function handleSearchKey(e) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const inp = document.getElementById('search');
+    if (inp) inp.blur();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    exitSearch();
+  }
+}
+
 function onSearch(v) {
   searchQ = (v || '').trim();
+  syncSearchClearUI(v || '');
+  if (searchQ && !document.body.classList.contains('search-active')) {
+    enterSearch();
+  }
   clearTimeout(_searchTimer);
   _searchTimer = setTimeout(() => render(false), 120);
 }
-function clearSearch() { document.getElementById('search').value = ''; onSearch(''); }
-function pickCat(c) { document.getElementById('f-category').value = c; }
+
+function clearSearch() {
+  const inp = document.getElementById('search');
+  if (inp) {
+    inp.value = '';
+    inp.focus();
+  }
+  onSearch('');
+}
+
+function syncCatSuggActive() {
+  var inp = document.getElementById('f-category');
+  var val = inp ? inp.value.trim() : '';
+  document.querySelectorAll('#cat-sugg span').forEach(function(sp) {
+    sp.classList.toggle('active', !!val && sp.getAttribute('data-cat') === val);
+  });
+}
+function pickCat(c) {
+  var inp = document.getElementById('f-category');
+  if (inp) inp.value = c;
+  syncCatSuggActive();
+}
 function setType(t) {
   currentType = t;
   document.getElementById('btn-expend').classList.toggle('active', t === '支出');
@@ -3039,14 +6717,42 @@ function setCatFromTop(c) {
 
 let ocrType = '支出';
 function openOcr() {
-  document.getElementById('ocr-mask').classList.add('show');
-  document.getElementById('ocr-sheet').classList.add('show');
+  var os = document.getElementById('ocr-sheet');
+  var om = document.getElementById('ocr-mask');
+  setSheetOriginFrom(os, document.getElementById('fab-ocr'));
+  requestAnimationFrame(function() {
+    document.body.classList.add('sheet-open');
+    if (os) os.classList.remove('settled');
+    if (om) om.classList.add('show');
+    if (os) os.classList.add('show');
+    setTimeout(function() {
+      var o = document.getElementById('ocr-sheet');
+      if (o && o.classList.contains('show')) o.classList.add('settled');
+    }, 340);
+  });
   setOcrType('支出');
   loadOcrInbox(true);
 }
 function closeOcr() {
-  document.getElementById('ocr-mask').classList.remove('show');
-  document.getElementById('ocr-sheet').classList.remove('show');
+  var os = document.getElementById('ocr-sheet');
+  var om = document.getElementById('ocr-mask');
+  if (!os) {
+    document.body.classList.remove('sheet-open', 'sheet-closing');
+    if (om) om.classList.remove('show');
+    return;
+  }
+  os.classList.remove('dragging', 'settled');
+  os.style.removeProperty('transform');
+  os.style.removeProperty('transition');
+  setSheetOriginFrom(os, null);
+  document.body.classList.add('sheet-closing');
+  if (om) om.classList.remove('show');
+  requestAnimationFrame(function() {
+    os.classList.remove('show');
+  });
+  setTimeout(function() {
+    document.body.classList.remove('sheet-open', 'sheet-closing');
+  }, 340);
 }
 function setOcrType(t) {
   ocrType = t;
@@ -3120,6 +6826,58 @@ async function saveOcrBill() {
   } catch (e) { toast('网络错误'); }
 }
 
+var _sheetFocusT = null;
+var _sheetCloseT = null;
+
+var _sheetOrigins = {};
+function setSheetOriginFrom(sheetEl, btnEl) {
+  if (!sheetEl) return;
+  if (document.documentElement.dataset.device === 'ipad') {
+    sheetEl.style.transformOrigin = 'center center';
+    return;
+  }
+  if (!btnEl) {
+    if (_sheetOrigins[sheetEl.id]) sheetEl.style.transformOrigin = _sheetOrigins[sheetEl.id];
+    return;
+  }
+  var br = btnEl.getBoundingClientRect();
+  if (!br.width) return;
+  var cx = br.left + br.width / 2;
+  var cy = br.top + br.height / 2;
+  var ox = Math.max(0, Math.min(window.innerWidth, cx));
+  var oy = Math.max(0, Math.min(window.innerHeight, cy));
+  var origin = Math.round(ox) + 'px ' + Math.round(oy) + 'px';
+  _sheetOrigins[sheetEl.id] = origin;
+  sheetEl.style.transformOrigin = origin;
+}
+
+function presentBillSheet(_autoFocusAmount) {
+  var sheet = document.getElementById('sheet');
+  var mask = document.getElementById('mask');
+  var body = sheet ? sheet.querySelector('.sheet-body') : null;
+  if (body) body.scrollTop = 0;
+  clearTimeout(_sheetFocusT);
+  clearTimeout(_sheetCloseT);
+  if (sheet) {
+    sheet.classList.remove('dragging');
+    sheet.style.transform = '';
+  }
+  if (mask) mask.style.opacity = '';
+  document.body.classList.remove('sheet-closing');
+  // 双 rAF 启动，把 DOM 赋值与 GPU 动画彻底拆开
+  setSheetOriginFrom(sheet, document.getElementById('fab-add'));
+  if (sheet) sheet.classList.remove('settled');
+  requestAnimationFrame(function() {
+    document.body.classList.add('sheet-open');
+    if (mask) mask.classList.add('show');
+    if (sheet) sheet.classList.add('show');
+    _sheetCloseT = setTimeout(function() {
+      var s = document.getElementById('sheet');
+      if (s && s.classList.contains('show')) s.classList.add('settled');
+    }, 340);
+  });
+}
+
 function openAdd() {
   editingId = null;
   document.getElementById('sheet-title').textContent = '记一笔';
@@ -3130,25 +6888,8 @@ function openAdd() {
   txCurrency = (settings.default_tx_currency || baseCode()).toUpperCase() || baseCode();
   renderTxCurrencyChips();
   updateFxPreview();
-  document.body.classList.add('sheet-open');
-  document.getElementById('mask').classList.add('show');
-  document.getElementById('sheet').classList.add('show');
-  const fab = document.getElementById('fab-add');
-  if (fab) {
-    // 先播弹性，再切到打开态（避免 animation 与 inline transform 抢同一帧）
-    fab.classList.remove('bounce', 'open');
-    void fab.offsetWidth;
-    fab.classList.add('bounce');
-    setTimeout(function() {
-      fab.classList.remove('bounce');
-      fab.classList.add('open');
-      fab.style.transform = '';
-    }, 420);
-  }
-  setTimeout(function() {
-    var a = document.getElementById('f-amount');
-    if (a) a.focus();
-  }, 380);
+  syncCatSuggActive();
+  presentBillSheet(true);
 }
 
 function openEdit(id) {
@@ -3163,11 +6904,8 @@ function openEdit(id) {
   txCurrency = (b.currency || baseCode()).toUpperCase();
   renderTxCurrencyChips();
   updateFxPreview();
-  document.body.classList.add('sheet-open');
-  document.getElementById('mask').classList.add('show');
-  document.getElementById('sheet').classList.add('show');
-  const fab = document.getElementById('fab-add');
-  if (fab) { fab.classList.remove('bounce'); fab.classList.add('open'); fab.style.transform = ''; }
+  syncCatSuggActive();
+  presentBillSheet(false);
 }
 
 function setSheetBusy(busy) {
@@ -3182,18 +6920,43 @@ function setSheetBusy(busy) {
 
 function closeSheet() {
   var _bs = document.getElementById('btn-save'); if (_bs && _bs.disabled) return;
-  document.body.classList.remove('sheet-open');
-  document.getElementById('mask').classList.remove('show');
-  document.getElementById('sheet').classList.remove('show');
-  const fab = document.getElementById('fab-add');
+  clearTimeout(_sheetFocusT);
+  clearTimeout(_sheetCloseT);
+  try { document.activeElement && document.activeElement.blur(); } catch (e) {}
+  var sh = document.getElementById('sheet');
+  var mk = document.getElementById('mask');
+  var fab = document.getElementById('fab-add');
   if (fab) {
     fab.style.transform = '';
     fab.classList.remove('bounce', 'open');
   }
   setSheetBusy(false);
   editingId = null;
-  // 收起键盘
-  try { document.activeElement && document.activeElement.blur(); } catch (e) {}
+
+  if (!sh) {
+    document.body.classList.remove('sheet-open', 'sheet-closing');
+    if (mk) mk.classList.remove('show');
+    return;
+  }
+
+  // Keep body.sheet-open ON while shrinking so hidden Dock/FAB do NOT
+  // re-enable backdrop-filter blur behind the sheet mid-animation!
+  sh.classList.remove('dragging', 'settled');
+  sh.style.removeProperty('transform');
+  sh.style.removeProperty('transition');
+  if (mk) mk.style.opacity = '';
+  setSheetOriginFrom(sh, null); // exact cached open origin
+  document.body.classList.add('sheet-closing');
+
+  // Pure CSS class transition (never overridden by !important in WKWebView!),
+  // while keeping body.sheet-open ON until finished so background blur stays off.
+  requestAnimationFrame(function() {
+    if (mk) mk.classList.remove('show');
+    sh.classList.remove('show');
+  });
+  _sheetCloseT = setTimeout(function() {
+    document.body.classList.remove('sheet-open', 'sheet-closing');
+  }, 340);
 }
 
 async function saveBill() {
@@ -3261,14 +7024,20 @@ async function delBill(id, btnEl) {
       setTimeout(async () => {
         await load(true);
         if (lastDeleted) {
+          const snapshot = lastDeleted;
           toast('已删除', '撤销', async () => {
             try {
               const r = await api('/restore', {
                 method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ bill: lastDeleted })
+                body: JSON.stringify({ bill: snapshot })
               });
-              if (r.ok) { lastDeleted = null; toast('已撤销'); await load(true); }
-              else toast(r.message || '撤销失败');
+              if (r.ok) {
+                if (lastDeleted === snapshot) lastDeleted = null;
+                toast('已撤销');
+                await load(true);
+              } else {
+                toast(r.message || '撤销失败');
+              }
             } catch (e) { toast('网络错误'); }
           });
         } else toast('已删除');
@@ -3308,11 +7077,8 @@ async function repeatLast() {
   txCurrency = (b.currency || baseCode()).toUpperCase();
   renderTxCurrencyChips();
   updateFxPreview();
-  document.body.classList.add('sheet-open');
-  document.getElementById('mask').classList.add('show');
-  document.getElementById('sheet').classList.add('show');
-  const fab = document.getElementById('fab-add');
-  if (fab) { fab.classList.remove('bounce'); fab.classList.add('open'); fab.style.transform = ''; }
+  syncCatSuggActive();
+  presentBillSheet(false);
 }
 
 async function doExport() {
@@ -3352,7 +7118,22 @@ document.querySelectorAll('.page .scroll').forEach(function(sc) {
 });
 
 updateLargeSub();
-document.getElementById('seg-thumb').style.transform = 'translateX(0%)';
+(function(){
+  var activeSeg = document.querySelector('#segmented button.active');
+  if (activeSeg) {
+    var thumb = document.getElementById('seg-thumb');
+    if (thumb) {
+      thumb.style.width = activeSeg.getBoundingClientRect().width + 'px';
+      var x = activeSeg.offsetLeft - 3;
+      thumb.style.webkitTransform = 'translate3d(' + x + 'px,0,0) scaleX(1)';
+      thumb.style.transform = 'translate3d(' + x + 'px,0,0) scaleX(1)';
+    }
+  }
+})();
+window.addEventListener('resize', function() {
+  var activeSeg = document.querySelector('#segmented button.active');
+  if (activeSeg) moveSegThumb(activeSeg);
+});
 
 document.addEventListener('keydown', function(e) {
   if (e.key !== 'Enter') return;
@@ -3375,6 +7156,42 @@ setInterval(function() {
   load(false);
 }, 20000);
 </script>
+
+<style>
+#ysb-native-exit {
+  position: fixed; z-index: 150;
+  top: calc(env(safe-area-inset-top, 0px) + 18px);
+  right: 18px;
+  width: 34px; height: 34px;
+  padding: 0; margin: 0; line-height: 0;
+  border: 0.5px solid var(--lg-edge);
+  border-radius: 50%; background: var(--card); color: var(--label);
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 10px rgba(0,0,0,.10); opacity: .88;
+  -webkit-appearance: none; appearance: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+#ysb-native-exit svg {
+  display: block; width: 14px; height: 14px;
+  stroke: currentColor; stroke-width: 2.1; stroke-linecap: round;
+  pointer-events: none;
+}
+#ysb-native-exit:active { transform: scale(.92); opacity: 1; }
+</style>
+<button id="ysb-native-exit" type="button" aria-label="返回 a-Shell" title="返回 a-Shell"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 2.5L11.5 11.5M11.5 2.5L2.5 11.5"/></svg></button>
+<script>
+(function () {
+  var b = document.getElementById('ysb-native-exit');
+  if (!b) return;
+  b.addEventListener('click', function () {
+    b.disabled = true; b.textContent = '…';
+    fetch('api/close', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})
+      .catch(function () { b.disabled = false; b.innerHTML = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 2.5L11.5 11.5M11.5 2.5L2.5 11.5"/></svg>'; });
+  });
+})();
+</script>
+
+<div id="swipe-back-pill" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></div>
 </body>
 </html>
 '''
@@ -3424,6 +7241,15 @@ class Handler(BaseHTTPRequestHandler):
         rest = self._check_key()
         if rest is None:
             return
+        if rest == "/api/close":
+            self._json({"ok": True, "closing": True})
+            _close_native_and_server()
+            return
+        if rest == "/api/chrome/hide":
+            ok = chrome_hide_nav()
+            return self._json({"ok": ok, "mode": _chrome_mode})
+        if rest == "/api/chrome/mode":
+            return self._json({"ok": True, "mode": _chrome_mode})
         if rest in ("/", "/index.html"):
             self._send(200, PAGE_HTML_BYTES, "text/html; charset=utf-8")
             return
@@ -3445,6 +7271,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         rest = self._check_key()
         if rest is None:
+            return
+        if rest == "/api/close":
+            self._json({"ok": True, "closing": True})
+            _close_native_and_server()
             return
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
@@ -3633,19 +7463,394 @@ def is_ashell():
     return os.environ.get("TERM_PROGRAM") == "a-Shell"
 
 
-def open_browser(url):
-    if is_ashell():
-        try:
-            import subprocess
-            subprocess.run(["internalbrowser", url], timeout=5)
-            return True
-        except Exception:
-            pass
+
+
+# ---------------------------------------------------------------------------
+# a-Shell 浏览器启动（稳定优先，避免 ObjC 强改导致闪退）
+#
+# BariStore 的全屏自有 WKWebView 依赖完整主线程 ObjC 桥与生命周期管理；
+# 轻量实现易在 a-Shell 内闪退。此处默认仅用官方 internalbrowser。
+# 可选环境变量：
+#   YSBILLS_HIDE_NAV=1   尝试隐藏 a-Shell 导航栏（实验，仍可能不稳定）
+# ---------------------------------------------------------------------------
+_chrome_mode = "none"  # ashell | none
+_chrome_lock = threading.Lock()
+_hide_nav_enabled = os.environ.get("YSBILLS_HIDE_NAV", "").strip() in ("1", "true", "yes", "on")
+
+
+def _hide_ashell_nav_bars():
+    """实验性：隐藏 a-Shell internalbrowser 导航栏。默认关闭。"""
+    global _chrome_mode
+    if not _hide_nav_enabled:
+        return False
     try:
-        webbrowser.open(url)
-        return True
+        import ctypes
+        # 仅在主路径失败时调用，全部包在 try 中，任何错误直接放弃
+        objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        # arm64 必须带正确原型的 msgSend；出错即退出，不碰 UI
+        msg = objc.objc_msgSend
+        msg.restype = ctypes.c_void_p
+        msg.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+
+        def sel(n):
+            return objc.sel_registerName(n.encode())
+
+        def cls(n):
+            return objc.objc_getClass(n.encode())
+
+        app = msg(cls("UIApplication"), sel("sharedApplication"))
+        if not app:
+            return False
+        # 不遍历复杂视图树（易崩），直接放弃深度操作
+        return False
     except Exception:
         return False
+
+
+
+# ---------------------------------------------------------------------------
+# BariStore-style native full-screen presenter.
+#
+# This is deliberately isolated: if the iOS runtime or a required UIKit/WebKit
+# API is unavailable, launch falls back to a-Shell's internalbrowser.
+# All UIKit/WebKit work is dispatched synchronously to the main queue.
+# ---------------------------------------------------------------------------
+class _NativeWKBridge:
+    _ID = __import__("ctypes").c_void_p
+    _BOOL = __import__("ctypes").c_bool
+    _LONG = __import__("ctypes").c_long
+    _ULONG = __import__("ctypes").c_ulong
+
+    def __init__(self):
+        import ctypes
+        self.ctypes = ctypes
+        self.objc = None
+        self.libc = None
+        self.dispatch = None
+        self.main_queue = None
+        self.callbacks = []
+        self.prototypes = {}
+        self.vc = None
+        self.wv = None
+        self.window_id = None
+        self.lock = threading.RLock()
+        self.available = False
+        try:
+            self.objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+            for framework in (
+                "/System/Library/Frameworks/Foundation.framework/Foundation",
+                "/System/Library/Frameworks/UIKit.framework/UIKit",
+                "/System/Library/Frameworks/WebKit.framework/WebKit",
+            ):
+                ctypes.CDLL(framework)
+            self.objc.objc_getClass.restype = self._ID
+            self.objc.objc_getClass.argtypes = [ctypes.c_char_p]
+            self.objc.sel_registerName.restype = self._ID
+            self.objc.sel_registerName.argtypes = [ctypes.c_char_p]
+            self.send_at = ctypes.cast(self.objc.objc_msgSend, ctypes.c_void_p).value
+            self.libc = ctypes.CDLL(None)
+            queue_addr = ctypes.addressof(ctypes.c_char.in_dll(self.libc, "_dispatch_main_q"))
+            self.main_queue = ctypes.c_void_p(queue_addr)
+            self.dispatch = self.libc.dispatch_sync_f
+            self.dispatch.restype = None
+            self._TURN = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+            self.dispatch.argtypes = [ctypes.c_void_p, ctypes.c_void_p, self._TURN]
+            self.available = True
+        except Exception as e:
+            self.error = str(e)
+
+    def _class(self, name):
+        value = self.objc.objc_getClass(name.encode("utf-8"))
+        if not value:
+            raise RuntimeError("UIKit class unavailable: " + name)
+        return value
+
+    def _sel(self, name):
+        return self.objc.sel_registerName(name.encode("utf-8"))
+
+    def _msg(self, obj, name, *args, restype=None, argtypes=()):
+        if not obj:
+            raise RuntimeError("nil receiver for " + name)
+        if restype is None:
+            restype = self._ID
+        key = (restype, tuple(argtypes))
+        fn = self.prototypes.get(key)
+        if fn is None:
+            fn = self.prototypes[key] = self.ctypes.CFUNCTYPE(
+                restype, self._ID, self._ID, *argtypes
+            )(self.send_at)
+        return fn(obj, self._sel(name), *args)
+
+    def _items(self, collection):
+        if not collection:
+            return []
+        if self._msg(collection, "respondsToSelector:", self._sel("allObjects"),
+                      restype=self._BOOL, argtypes=[self._ID]):
+            collection = self._msg(collection, "allObjects")
+        count = self._msg(collection, "count", restype=self._ULONG)
+        return [
+            self._msg(collection, "objectAtIndex:", i,
+                      argtypes=[self._ULONG])
+            for i in range(count)
+        ]
+
+    def _text(self, obj):
+        if not obj:
+            return ""
+        raw = self._msg(obj, "UTF8String", restype=self.ctypes.c_char_p)
+        return raw.decode("utf-8", "replace") if raw else ""
+
+    def _main(self, function, timeout=4.0):
+        if not self.available:
+            raise RuntimeError(getattr(self, "error", "iOS bridge unavailable"))
+        result = {}
+        done = threading.Event()
+
+        def work(_context):
+            pool = None
+            try:
+                pool = self._msg(self._msg(self._class("NSAutoreleasePool"), "alloc"), "init")
+                result["value"] = function()
+            except BaseException as exc:
+                result["error"] = exc
+            finally:
+                if pool:
+                    try:
+                        self._msg(pool, "drain", restype=None)
+                    except Exception:
+                        pass
+                done.set()
+
+        callback = self._TURN(work)
+        self.callbacks.append(callback)  # callback must outlive dispatch
+        self.dispatch(self.main_queue, None, callback)
+        if not done.wait(timeout):
+            raise TimeoutError("iOS main thread did not respond")
+        if "error" in result:
+            raise result["error"]
+        return result.get("value")
+
+    def present(self, url, theme="system"):
+        with self.lock:
+            if self.vc:
+                return True
+
+            def make():
+                app = self._msg(self._class("UIApplication"), "sharedApplication")
+                scenes = self._items(self._msg(app, "connectedScenes"))
+                if not scenes:
+                    raise RuntimeError("No active iOS window scene")
+
+                # Prefer the foreground-active scene.
+                scene = None
+                for candidate in scenes:
+                    state = self._msg(candidate, "activationState", restype=self._LONG)
+                    if state == 0:
+                        scene = candidate
+                        break
+                if scene is None and len(scenes) == 1:
+                    scene = scenes[0]
+                if scene is None:
+                    raise RuntimeError("Could not identify the active iOS window")
+
+                delegate = self._msg(scene, "delegate")
+                window = self._msg(delegate, "window") if delegate else None
+                if not window:
+                    raise RuntimeError("a-Shell window unavailable")
+                root = self._msg(window, "rootViewController")
+                if not root or self._msg(root, "presentedViewController"):
+                    raise RuntimeError("Another view controller is already presented")
+
+                wv = vc = None
+                try:
+                    wv = self._msg(self._msg(self._class("WKWebView"), "alloc"), "init")
+                    vc = self._msg(self._msg(self._class("UIViewController"), "alloc"), "init")
+                    if not wv or not vc:
+                        raise RuntimeError("Could not create WKWebView")
+                    self._msg(window, "endEditing:", True, restype=self._BOOL,
+                              argtypes=[self._BOOL])
+                    self._msg(wv, "setTranslatesAutoresizingMaskIntoConstraints:",
+                              False, restype=None, argtypes=[self._BOOL])
+                    self._msg(wv, "setOpaque:", False, restype=None,
+                              argtypes=[self._BOOL])
+                    if self._msg(wv, "respondsToSelector:",
+                                 self._sel("setAllowsBackForwardNavigationGestures:"),
+                                 restype=self._BOOL, argtypes=[self._ID]):
+                        self._msg(wv, "setAllowsBackForwardNavigationGestures:", False,
+                                  restype=None, argtypes=[self._BOOL])
+                    self._msg(wv, "setBackgroundColor:",
+                              self._msg(self._class("UIColor"), "clearColor"),
+                              restype=None, argtypes=[self._ID])
+
+                    view = self._msg(vc, "view")
+                    self._msg(view, "setBackgroundColor:",
+                              self._msg(self._class("UIColor"), "systemGroupedBackgroundColor"),
+                              restype=None, argtypes=[self._ID])
+                    self._msg(view, "addSubview:", wv, restype=None, argtypes=[self._ID])
+
+                    if not self._msg(view, "respondsToSelector:",
+                                     self._sel("keyboardLayoutGuide"),
+                                     restype=self._BOOL, argtypes=[self._ID]):
+                        raise RuntimeError("iOS keyboardLayoutGuide is unavailable")
+                    guide = self._msg(view, "keyboardLayoutGuide")
+                    if self._msg(guide, "respondsToSelector:",
+                                 self._sel("setUsesBottomSafeArea:"),
+                                 restype=self._BOOL, argtypes=[self._ID]):
+                        self._msg(guide, "setUsesBottomSafeArea:", False,
+                                  restype=None, argtypes=[self._BOOL])
+
+                    anchors = (
+                        ("topAnchor", self._msg(view, "topAnchor")),
+                        ("leadingAnchor", self._msg(view, "leadingAnchor")),
+                        ("trailingAnchor", self._msg(view, "trailingAnchor")),
+                        ("bottomAnchor", self._msg(guide, "topAnchor")),
+                    )
+                    for edge, anchor in anchors:
+                        constraint = self._msg(
+                            self._msg(wv, edge), "constraintEqualToAnchor:",
+                            anchor, argtypes=[self._ID]
+                        )
+                        self._msg(constraint, "setActive:", True, restype=None,
+                                  argtypes=[self._BOOL])
+
+                    request_url = self._msg(
+                        self._class("NSURL"), "URLWithString:",
+                        self._msg(self._class("NSString"), "stringWithUTF8String:",
+                                  url.encode("utf-8"), restype=self._ID,
+                                  argtypes=[self.ctypes.c_char_p]),
+                        argtypes=[self._ID]
+                    )
+                    request = self._msg(
+                        self._class("NSURLRequest"), "requestWithURL:",
+                        request_url, argtypes=[self._ID]
+                    )
+                    self._msg(wv, "loadRequest:", request, restype=None,
+                              argtypes=[self._ID])
+
+                    styles = {"system": 0, "light": 1, "dark": 2}
+                    self._msg(vc, "setOverrideUserInterfaceStyle:",
+                              styles.get(theme, 0), restype=None,
+                              argtypes=[self._LONG])
+                    self._msg(vc, "setModalPresentationStyle:", 0,
+                              restype=None, argtypes=[self._LONG])  # full screen
+                    self._msg(vc, "setModalTransitionStyle:", 2,
+                              restype=None, argtypes=[self._LONG])  # cross dissolve
+                    self._msg(root, "presentViewController:animated:completion:",
+                              vc, True, None, restype=None,
+                              argtypes=[self._ID, self._BOOL, self._ID])
+                    session = self._msg(scene, "session")
+                    self.window_id = self._text(
+                        self._msg(session, "persistentIdentifier")
+                    )
+                    return vc, wv
+                except BaseException:
+                    for obj in (wv, vc):
+                        if obj:
+                            try:
+                                self._msg(obj, "release", restype=None)
+                            except Exception:
+                                pass
+                    raise
+
+            self.vc, self.wv = self._main(make)
+            return True
+
+    def close(self):
+        with self.lock:
+            if not self.vc:
+                return False
+            vc, wv = self.vc, self.wv
+            self.vc = self.wv = None
+
+            def dismiss():
+                center = self._msg(self._class("NSNotificationCenter"), "defaultCenter")
+                name = self._msg(
+                    self._class("NSString"), "stringWithUTF8String:",
+                    b"hideWebView", restype=self._ID,
+                    argtypes=[self.ctypes.c_char_p]
+                )
+                self._msg(center, "postNotificationName:object:", name, None,
+                          restype=None, argtypes=[self._ID, self._ID])
+                self._msg(vc, "dismissViewControllerAnimated:completion:",
+                          True, None, restype=None,
+                          argtypes=[self._BOOL, self._ID])
+                for obj in (wv, vc):
+                    if obj:
+                        self._msg(obj, "release", restype=None)
+
+            try:
+                self._main(dismiss)
+                return True
+            except Exception:
+                # Keep a-Shell usable even if dismissal fails.
+                self.vc, self.wv = vc, wv
+                raise
+
+
+_NATIVE_BRIDGE = _NativeWKBridge()
+
+
+def _close_native_and_server():
+    """Dismiss the native view, then let run_gui() return to the terminal."""
+    global _gui_server
+    try:
+        if _NATIVE_BRIDGE.vc:
+            _NATIVE_BRIDGE.close()
+    finally:
+        server = _gui_server
+        if server:
+            threading.Thread(target=server.shutdown, daemon=True).start()
+
+
+_gui_server = None
+
+
+
+def open_chrome(url):
+    """Open a BariStore-style full-screen WKWebView; fall back safely."""
+    global _chrome_mode
+    with _chrome_lock:
+        if is_ashell():
+            try:
+                theme = load_settings().get("theme", "system")
+                if _NATIVE_BRIDGE.present(url, theme):
+                    _chrome_mode = "native"
+                    print("界面：独立 UIKit / WKWebView 全屏模式")
+                    return True
+            except Exception as e:
+                print("原生全屏窗口不可用，回退 internalbrowser：", e)
+            try:
+                import subprocess
+                subprocess.Popen(["internalbrowser", url])
+                _chrome_mode = "ashell"
+                print("界面：a-Shell internalbrowser（回退模式）")
+                return True
+            except Exception as e:
+                print("打开 internalbrowser 失败:", e)
+        try:
+            webbrowser.open(url)
+            _chrome_mode = "none"
+            return True
+        except Exception:
+            return False
+
+
+def chrome_hide_nav():
+    """页面 resize 回调；默认空操作，避免闪退。"""
+    if not _hide_nav_enabled:
+        return False
+    try:
+        return _hide_ashell_nav_bars()
+    except Exception:
+        return False
+
+
+def open_browser(url):
+    return open_chrome(url)
 
 
 def cmd_help():
@@ -3798,6 +8003,7 @@ def cmd_rates(_argv=None):
 
 
 def run_gui():
+    global _gui_server
     print(f"数据文件：{DB_FILE}")
     print(f"设置文件：{SETTINGS_FILE}")
     print("正在启动图形界面…")
@@ -3807,6 +8013,7 @@ def run_gui():
     except Exception:
         pass
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    _gui_server = server
     server.daemon_threads = True
     url = f"http://127.0.0.1:{PORT}/{SECRET_KEY}/"
     print(f"地址：{url}")
@@ -3830,7 +8037,14 @@ def run_gui():
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n已退出")
+        try:
+            if _NATIVE_BRIDGE.vc:
+                _NATIVE_BRIDGE.close()
+        except Exception:
+            pass
         server.shutdown()
+    finally:
+        _gui_server = None
 
 
 def main(argv=None):
