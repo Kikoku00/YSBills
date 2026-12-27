@@ -4,7 +4,7 @@
 
 架构参考 [BariStore](https://github.com/barismd/BariStore)（本地服务 + 浏览器界面）。
 
-**当前版本：1.6.0**
+**当前版本：1.8.4**
 
 ---
 
